@@ -1,0 +1,23 @@
+# Environnement virtuel
+.venv/
+
+# Fichiers temporaires Python
+__pycache__/
+*.pyc
+
+# Variables sensibles
+.env
+.env.*
+
+# Fichiers de test locaux
+test_db.py
+demarrer_local.py
+
+# Journaux
+*.log
+
+# Configuration VS Code
+.vscode/
+
+# Fichiers Jupyter temporaires
+.ipynb_checkpoints/

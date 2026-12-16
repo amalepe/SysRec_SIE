@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pilotage · Master SIE</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <nav>
+      <strong>Système de recommandation &nbsp; / &nbsp; Master SIE</strong>
+      <a href="/">Espace étudiant</a>
+    </nav>
+    <main>
+      <header>
+        <div>
+          <small>EXPÉRIMENTATION TN & TA</small>
+          <h1>Suivi des parcours</h1>
+        </div>
+        <span id="stamp"></span>
+      </header>
+      <aside id="error" role="alert"></aside>
+      <form id="login">
+        <input
+          aria-label="Mot de passe administrateur"
+          type="password"
+          autocomplete="current-password"
+          id="pw"
+          placeholder="Mot de passe"
+          required
+        />
+        <button class="go">Se connecter</button>
+      </form>
+      <div id="board" hidden>
+        <article class="row">
+          <div>
+            Diversité ← λ → Pertinence ·
+            <output id="val"></output>
+            <br />
+            <input
+              aria-label="Lambda MMR"
+              type="range"
+              min="0"
+              max="1"
+              step=".05"
+              id="slider"
+              oninput="val.value = this.value"
+            />
+            <button onclick="adjust()">Appliquer</button>
+          </div>
+          <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
+          <button onclick="location.reload()">Déconnexion</button>
+        </article>
+        <p id="status" role="status"></p>
+        <div id="grid" class="grid"></div>
+        <footer>
+          Actualisation toutes les 5 secondes. Les taux sont exprimés de 0 à 1. Un tiret
+          indique des données insuffisantes. Pertinence sur les listes de cinq fiches. Une
+          fiche ouverte après affichage est pertinente si elle est terminée ou notée au moins
+          4. Le rappel exclut les listes sans cible connue. Test exploratoire par étudiant
+          exposé. Objectifs terrain de 20 à 30 étudiants et 150 à 250 interactions.
+        </footer>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let secret = "",
+        timer;
+      async function request(path, method = "GET") {
+        const r = await fetch("/admin/" + path, {
+          method,
+          headers: { Authorization: "Bearer " + secret },
+          cache: "no-store",
+        });
+        if (!r.ok)
+          throw Error(
+            r.status === 403 ? "Accès refusé" : "Opération impossible · " + r.status,
+          );
+        $("error").textContent = "";
+        return r.json();
+      }
+      window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
+      async function refresh() {
+        const data = await request("metrics");
+        $("grid").innerHTML = Object.entries(data)
+          .map(
+            ([name, obj]) =>
+              `<article><small>${name}</small>${Object.entries(obj)
+                .map(
+                  ([k, v]) =>
+                    '<div class="row metric"><span>' +
+                    k +
+                    "</span><b>" +
+                    (v == null ? "—" : typeof v === "number" ? Number(v.toFixed(5)) : v) +
+                    "</b></div>",
+                )
+                .join("")}</article>`,
+          )
+          .join("");
+        $("stamp").textContent = "Actualisé à " + new Date().toLocaleTimeString();
+        if ($("board").hidden) {
+          $("slider").value = $("val").value = data.Service["λ"];
+          $("board").hidden = false;
+          $("login").hidden = true;
+        }
+      }
+      $("login").onsubmit = async (e) => {
+        e.preventDefault();
+        secret = $("pw").value;
+        $("pw").value = "";
+        await refresh();
+        timer = setInterval(refresh, 5000);
+      };
+      async function train() {
+        $("cycle").disabled = true;
+        $("status").textContent = "Cycle en cours…";
+        try {
+          const r = await request("etl", "POST");
+          $("status").textContent =
+            r.samples +
+            " transitions · " +
+            (r.trained ? "SASRec actualisé" : "Collecte en cours, seuil de 10 transitions");
+          await refresh();
+        } catch (e) {
+          $("status").textContent = "Échec du cycle";
+          throw e;
+        } finally {
+          $("cycle").disabled = false;
+        }
+      }
+      async function adjust() {
+        await request("lambda?lam=" + $("slider").value, "POST");
+        await refresh();
+      }
+    </script>
+  </body>
+</html>

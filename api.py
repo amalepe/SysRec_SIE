@@ -1,0 +1,260 @@
+"""Routes de l'espace étudiant et de l'administration."""
+
+import os
+import secrets
+import time
+from contextlib import asynccontextmanager
+from threading import Lock
+from typing import Literal
+
+from fastapi import FastAPI, Header, HTTPException, Depends, Response
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+import database as db
+from moteur import items, ids, N, themes, recommander, charger, root, sim
+from indicateurs import indicateurs
+
+password = os.environ["ADMIN_PASSWORD"]
+if len(password) < 12:
+    raise RuntimeError("ADMIN_PASSWORD doit contenir au moins 12 caractères")
+cache = {}
+
+
+@asynccontextmanager
+async def lifespan(app):
+    db.initialiser()
+    try:
+        yield
+    finally:
+        db.pool.close()
+
+
+app = FastAPI(title="SysRec SIE", lifespan=lifespan)
+
+
+def verifier(condition, message="Accès refusé", code=403):
+    if not condition:
+        raise HTTPException(code, message)
+
+
+def admin(authorization: str = Header("")):
+    attendu = "Bearer " + password
+    verifier(secrets.compare_digest(authorization.encode(), attendu.encode()))
+
+
+def etudiant(c, uid, cle):
+    profil = db.identifier(c, uid, cle)
+    verifier(profil is not None)
+    return profil
+
+
+@app.get("/")
+def accueil():
+    return FileResponse(root / "index.html")
+
+
+@app.get("/admin")
+def tableau():
+    return FileResponse(root / "admin.html")
+
+
+@app.get("/style.css")
+def style():
+    return FileResponse(root / "style.css")
+
+
+@app.get("/health")
+def sante():
+    with db.pool.connection() as c:
+        c.execute("SELECT 1")
+    return {"ok": True, "themes": themes}
+
+
+class Profil(BaseModel):
+    cohort: Literal["TN", "TA"]
+    topics: list[str] = Field(min_length=1, max_length=5)
+    consent: bool
+
+
+@app.post("/register")
+def inscription(p: Profil):
+    verifier(
+        p.consent and set(p.topics) <= set(themes),
+        "Choisissez vos thèmes et confirmez votre accord.",
+        422,
+    )
+    uid = secrets.token_hex(10)
+    cle = secrets.token_urlsafe(32)
+    profil = dict(
+        uid=uid,
+        cohort=p.cohort,
+        topics=p.topics,
+        consent=time.time(),
+        version=db.version,
+        arm=secrets.choice("AB"),
+        history=[],
+        logs=[],
+        events=[],
+        revision=0,
+    )
+    db.inscrire(profil, cle)
+    return {"uid": uid, "key": cle}
+
+
+@app.delete("/profile/{uid}")
+def effacer(uid: str, authorization: str = Header("")):
+    with db.pool.connection() as c:
+        etudiant(c, uid, authorization)
+        db.supprimer(c, uid)
+        cache.pop(uid, None)
+        with verrou:
+            memoire.clear()
+    return {"deleted": True}
+
+
+memoire = {}
+verrou = Lock()
+
+
+def modele_actif(c, revision):
+    with verrou:
+        if memoire.get("revision") != revision:
+            ligne = c.execute(
+                "SELECT weights FROM sie_state WHERE id=1 AND config->>'rev'=%s",
+                (str(revision),),
+            ).fetchone()
+            if not ligne:
+                return None
+            memoire.update(revision=revision, modele=charger(ligne[0]))
+        return memoire["modele"]
+
+
+def classement(c, profil, config):
+    uid = profil["uid"]
+    signature = (config["rev"], config["lam"], len(profil["history"]))
+    ancien = cache.get(uid)
+    if ancien and ancien["signature"] == signature and ancien["fin"] > time.time():
+        return ancien["listes"], True
+    modele = modele_actif(c, config["rev"])
+    listes = recommander(profil, modele, config["lam"], config["pop"])
+    cache[uid] = dict(signature=signature, fin=time.time() + 60, listes=listes)
+    return listes, False
+
+
+def expliquer(i, profil):
+    theme = items[i]["theme"]
+    if profil["arm"] == "B" and profil["history"]:
+        proche = max(profil["history"][-10:], key=lambda j: sim[i, j])
+        if sim[i, proche] > 0.1:
+            return "Proche de votre lecture « " + items[proche]["title"] + " »."
+    if theme in profil["topics"]:
+        return "Vous avez choisi le thème « " + theme + " »."
+    return "Pour découvrir un autre thème de votre parcours."
+
+
+@app.get("/recommend/{user_id}")
+def recommandations(user_id: str, response: Response, authorization: str = Header("")):
+    debut = time.perf_counter()
+    response.headers["Cache-Control"] = "no-store"
+    with db.pool.connection() as c:
+        profil = etudiant(c, user_id, authorization)
+        config = db.etat(c)
+        listes, hit = classement(c, profil, config)
+        cartes = []
+        for i in listes[profil["arm"]]:
+            r = items[i]
+            cartes.append(
+                dict(
+                    id=ids[i],
+                    title=r["title"],
+                    theme=r["theme"],
+                    reason=expliquer(i, profil),
+                )
+            )
+        ref = secrets.token_hex(8)
+        log = dict(
+            **listes,
+            t=time.time(),
+            ref=ref,
+            hit=hit,
+            lam=config["lam"],
+            rev=config["rev"]
+        )
+        profil["logs"].append(log)
+        db.enregistrer(c, profil)
+    db.latence(user_id, len(profil["logs"]) - 1, (time.perf_counter() - debut) * 1000)
+    return dict(ref=ref, cards=cartes, read=len(profil["history"]), total=N)
+
+
+class Event(BaseModel):
+    uid: str
+    ref: str
+    item: str
+    kind: Literal["click", "quiz", "rating", "done"]
+    value: int = 0
+    answer: str = ""
+
+
+@app.post("/feedback")
+def feedback(e: Event, authorization: str = Header("")):
+    with db.pool.connection() as c:
+        u = etudiant(c, e.uid, authorization)
+        log = next((x for x in u["logs"] if x["ref"] == e.ref), None)
+        verifier(log and e.item in ids and ids.index(e.item) in log[u["arm"]])
+        i = ids.index(e.item)
+        r = items[i]
+        events = [x for x in u["events"] if x["i"] == i]
+        now = time.time()
+        result = {}
+        v = e.value
+        if e.kind == "click":
+            result = dict(
+                lesson=r["lesson"],
+                question=r["question"],
+                answers=secrets.SystemRandom().sample([r["correct"], r["wrong"]], 2),
+            )
+            if events:
+                return result
+            u["history"].append(i)
+            v = 1
+        else:
+            verifier(
+                events and events[0]["ref"] == e.ref,
+                "Ouvrez la fiche depuis sa liste initiale",
+                409,
+            )
+            prev = [x for x in events if x["kind"] == e.kind]
+            if e.kind == "quiz":
+                verifier(v in (0, 1) and len(prev) < 2, "Deux essais maximum", 409)
+                # Le navigateur transmet la réponse sous forme de texte via le champ answer.
+                verifier(e.answer in (r["correct"], r["wrong"]))
+                v = int(e.answer == r["correct"])
+                result = dict(correct=bool(v), attempt=len(prev) + 1)
+            else:
+                verifier(not prev, "Déjà enregistré", 409)
+                if e.kind == "rating":
+                    verifier(1 <= v <= 5, "Note de 1 à 5", 422)
+                else:
+                    v = round(min(now - events[0]["t"], 1800), 2)
+        u["events"].append(dict(i=i, ref=e.ref, t=now, kind=e.kind, v=v))
+        db.enregistrer(c, u)
+        return result
+
+
+@app.get("/admin/metrics", dependencies=[Depends(admin)])
+def report():
+    with db.pool.connection() as c:
+        return indicateurs(db.profils(c), db.etat(c))
+
+
+@app.post("/admin/lambda", dependencies=[Depends(admin)])
+def regler(lam: float):
+    verifier(0 <= lam <= 1, "Lambda hors limites", 422)
+    db.regler_lambda(lam)
+    return {"lam": lam}
+
+
+@app.post("/admin/etl", dependencies=[Depends(admin)])
+def etl():
+    return db.cycle_etl()
