@@ -32,27 +32,31 @@
         <button class="go">Se connecter</button>
       </form>
       <div id="board" hidden>
-        <article class="row">
-          <div>
-            Diversité ← λ → Pertinence ·
-            <output id="val"></output>
-            <br />
-            <input
-              aria-label="Lambda MMR"
-              type="range"
-              min="0"
-              max="1"
-              step=".05"
-              id="slider"
-              oninput="val.value = this.value"
-            />
-            <button onclick="adjust()">Appliquer</button>
-          </div>
-          <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
+        <div class="admin-tabs" role="tablist" aria-label="Rubriques du tableau de bord">
+          <button role="tab" id="tab-overview" aria-controls="overview" aria-selected="true">Vue générale</button>
+          <button role="tab" id="tab-models" aria-controls="models" aria-selected="false">Performance des modèles</button>
+          <button role="tab" id="tab-education" aria-controls="education" aria-selected="false">Pédagogie et équité</button>
+          <button role="tab" id="tab-monitoring" aria-controls="monitoring" aria-selected="false">Monitoring technique</button>
           <button onclick="location.reload()">Déconnexion</button>
-        </article>
-        <p id="status" role="status"></p>
-        <div id="grid" class="grid"></div>
+        </div>
+        <div id="overview" role="tabpanel" aria-labelledby="tab-overview"><div id="summary" class="admin-kpis"></div></div>
+        <div id="models" role="tabpanel" aria-labelledby="tab-models" hidden>
+          <article class="row admin-controls">
+            <div>Diversité ← λ → Pertinence · <output id="val"></output>
+            <input aria-label="Lambda MMR" type="range" min="0" max="1" step=".05" id="slider" oninput="document.getElementById('val').value=this.value"/>
+            <button onclick="adjust()">Appliquer</button></div>
+          </article>
+          <div id="comparison"></div><div id="experiment"></div>
+        </div>
+        <div id="education" role="tabpanel" aria-labelledby="tab-education" hidden>
+          <div id="cohorts"></div><div id="exposures" class="grid"></div>
+        </div>
+        <div id="monitoring" role="tabpanel" aria-labelledby="tab-monitoring" hidden>
+          <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
+          <p id="status" role="status"></p>
+          <div id="technical" class="grid"></div>
+          <details><summary>Détails techniques</summary><div id="extra" class="grid"></div></details>
+        </div>
         <footer>
           Actualisation toutes les 5 secondes. Les taux sont exprimés de 0 à 1. Un tiret
           indique des données insuffisantes. Pertinence sur les listes de cinq fiches. Une
@@ -80,23 +84,58 @@
         return r.json();
       }
       window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
+      const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+      const fmt = v => esc(v == null ? "—" : typeof v === "number" ? Number(v.toFixed(5)) : v);
+      function card(name, obj) {
+        return `<article><small>${esc(name)}</small>${Object.entries(obj || {}).map(([k,v]) =>
+          `<div class="row metric"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join("")}</article>`;
+      }
+      function compare(title, groups) {
+        const entries = Object.entries(groups);
+        if (!entries.length) return "";
+        const keys = [...new Set(entries.flatMap(([,v]) => Object.keys(v || {})))];
+        return `<article><h2>${esc(title)}</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Indicateur</th>${entries.map(([n])=>`<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${keys.map(k=>`<tr><th scope="row">${esc(k)}</th>${entries.map(([,v])=>`<td>${fmt(v?.[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></article>`;
+      }
+      function renderDashboard(data) {
+        const terrain = data.Terrain || {};
+        const summaryKeys = ["Inscrits","Actifs","Interactions","Complétion / clic","Satisfaction / 5"];
+        $("summary").innerHTML = summaryKeys.filter(k=>k in terrain).map(k=>`<article><small>${esc(k)}</small><h2>${fmt(terrain[k])}</h2></article>`).join("");
+        const entries = Object.entries(data);
+        const groups = Object.fromEntries(entries.filter(([n])=>["Terrain","TN","TA"].includes(n)));
+        const models = Object.fromEntries(entries.filter(([n])=>/^[AB]\s*[-–—·:]/i.test(n)));
+        $("comparison").innerHTML = compare("Comparaison A / B", models);
+        $("experiment").innerHTML = entries.filter(([n])=>/student/i.test(n)).map(([n,v])=>card(n,v)).join("");
+        $("cohorts").innerHTML = compare("Comparaison des cohortes", groups);
+        $("exposures").innerHTML = entries.filter(([n])=>/exposition/i.test(n)).map(([n,v])=>card(n,v)).join("");
+        const service = data.Service || {};
+        const secondary = /cache|listes|transitions/i;
+        $("technical").innerHTML = card("Service",Object.fromEntries(Object.entries(service).filter(([k])=>!secondary.test(k)))) +
+          entries.filter(([n])=>/dérive|derive/i.test(n)).map(([n,v])=>card(n,v)).join("");
+        $("extra").innerHTML = card("Service · détails",Object.fromEntries(Object.entries(service).filter(([k])=>secondary.test(k)))) +
+          entries.filter(([n])=>!(n in groups)&&!(n in models)&&n!=="Service"&&!/student|exposition|dérive|derive/i.test(n)).map(([n,v])=>card(n,v)).join("");
+      }
+      const tabs = [...document.querySelectorAll(".admin-tabs [role=tab]")];
+      function activate(tab) {
+        tabs.forEach(t=>{
+          const active=t===tab;
+          t.setAttribute("aria-selected",String(active));
+          t.tabIndex=active?0:-1;
+          $(t.getAttribute("aria-controls")).hidden=!active;
+        });
+      }
+      tabs.forEach((tab,i)=>{
+        tab.tabIndex=i===0?0:-1;
+        tab.addEventListener("click",()=>activate(tab));
+        tab.addEventListener("keydown",e=>{
+          if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
+          e.preventDefault();
+          const next=e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(e.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
+          activate(tabs[next]); tabs[next].focus();
+        });
+      });
       async function refresh() {
         const data = await request("metrics");
-        $("grid").innerHTML = Object.entries(data)
-          .map(
-            ([name, obj]) =>
-              `<article><small>${name}</small>${Object.entries(obj)
-                .map(
-                  ([k, v]) =>
-                    '<div class="row metric"><span>' +
-                    k +
-                    "</span><b>" +
-                    (v == null ? "—" : typeof v === "number" ? Number(v.toFixed(5)) : v) +
-                    "</b></div>",
-                )
-                .join("")}</article>`,
-          )
-          .join("");
+        renderDashboard(data);
         $("stamp").textContent = "Actualisé à " + new Date().toLocaleTimeString();
         if ($("board").hidden) {
           $("slider").value = $("val").value = data.Service["λ"];
