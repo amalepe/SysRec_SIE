@@ -35,10 +35,31 @@ def initialiser():
             "INSERT INTO sie_state VALUES(1,%s,NULL) ON CONFLICT DO NOTHING",
             (Jsonb(config),),
         )
-        if etat(c)["version"] != version:
-            raise RuntimeError(
-                "Le catalogue a changé. Vérifier le mapping avant migration."
-            )
+        _adapter_catalogue(c)
+
+def _adapter_catalogue(c):
+    """Extension vérifiée de 20 à 50 fiches dans la transaction de démarrage."""
+    c.execute("SELECT id FROM sie_state WHERE id=1 FOR UPDATE")
+    cfg = etat(c)
+    if cfg["version"] == version:
+        return
+    ancien = cfg.get("items", [])
+    if not (len(ancien) == 20 and N == 50 and items[:20] == ancien
+            and len({r["id"] for r in items}) == N):
+        raise RuntimeError("Migration refusée : vérifier le contenu et l'ordre des 20 fiches.")
+    popularite = [0] * N
+    for profil in profils(c):
+        for i in profil["history"]:
+            if type(i) is not int or not 0 <= i < len(ancien):
+                raise RuntimeError("Migration refusée : indice historique invalide.")
+            popularite[i] += 1
+    # Les poids précédents ont une sortie de taille 20. Attendre le prochain ETL.
+    changement = dict(version=version, items=items, pop=popularite,
+                       samples=0, etl=None, rev=time.time_ns(),
+                       version_precedente=cfg["version"])
+    publier(c, None, changement)
+    print("Catalogue 20 -> 50. Poids réinitialisés. Relancer le cycle ETL.", flush=True)
+
 
 
 def etat(c):
