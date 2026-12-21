@@ -16,7 +16,6 @@ h1,h2,h3{line-height:1.24;letter-spacing:-.035em}
 h1{font-size:clamp(27px,3.1vw,38px);font-weight:740;margin:7px 0 0}
 h2{font-size:24px}h3{font-size:17px}
 small{color:var(--accent);font-weight:700;font-size:12px}
-.texte-droite {text-align: right;}
 p,footer{color:var(--muted)}
 article,section,#login,details{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:24px;min-width:0;margin-bottom:16px}
 #view>section{max-width:900px;margin:0;padding:clamp(24px,3.2vw,40px)}
@@ -196,52 +195,14 @@ progress{accent-color:var(--orange)}
 @media(max-width:760px){.admin-tabs button{flex:1 1 140px;font-size:13px;padding:10px 8px}.admin-tabs button:last-child{margin-left:0}}
 @media(max-width:420px){.admin-tabs button{flex:1 1 45%}}
 
-/* Signature visuelle SysRec SIE — monogramme SR, sans image externe. */
-nav strong{
-  display:grid;
-  grid-template-columns:46px minmax(0,1fr);
-  grid-template-rows:auto auto;
-  align-items:center;
-  column-gap:10px;
-  row-gap:2px;
-  font-size:11px;
-  line-height:1.45;
-  font-weight:550;
-  padding:0;
-  color:var(--muted);
-}
-nav strong::before{
-  content:"SR";
-  grid-column:1;
-  grid-row:1 / span 2;
-  display:grid;
-  place-items:center;
-  width:46px;
-  height:46px;
-  border-radius:12px;
-  background:radial-gradient(circle at 37px 8px,#e99a32 0 3.5px,transparent 4px),linear-gradient(145deg,#367b94,#153e52);
-  color:white;
-  font-size:21px;
-  font-weight:800;
-  letter-spacing:-1.8px;
-  padding-right:2px;
-  box-shadow:0 3px 8px #153e5228;
-}
-nav strong::after{
-  content:"SysRec SIE";
-  grid-column:2;
-  grid-row:1;
-  align-self:end;
-  color:var(--dark);
-  white-space:nowrap;
-  font-size:17px;
-  font-weight:800;
-  letter-spacing:-.6px;
-  line-height:1.2;
-}
-@media(max-width:760px){
-  nav strong{flex:1 1 180px;font-size:10px;grid-template-columns:42px minmax(0,1fr);column-gap:9px}
-  nav strong::before{width:42px;height:42px;font-size:19px;background:radial-gradient(circle at 33px 8px,#e99a32 0 3px,transparent 3.5px),linear-gradient(145deg,#367b94,#153e52)}
-  nav strong::after{font-size:16px}
-}
-@media(max-width:420px){nav strong{flex-basis:100%}}
+/* Identité SysRec : éléments HTML réels, communs aux deux espaces. */
+nav .sysrec-brand{display:flex;align-items:center;gap:11px;min-width:0}
+nav .sysrec-mark{display:flex;flex:none;align-items:center;justify-content:center;position:relative;width:50px;height:50px;border-radius:13px;color:#fff;background:linear-gradient(145deg,#327992,#153e52);font-size:22px;letter-spacing:-1.5px;font-weight:800;box-shadow:0 3px 9px #153e5229}
+nav .sysrec-dot{position:absolute;width:8px;height:8px;background:#e99a32;border-radius:50%;right:6px;top:6px}
+nav .sysrec-brand-text{min-width:0}
+nav .sysrec-brand strong{display:block;padding:0;font-size:17px;line-height:1.2;letter-spacing:-.45px;color:var(--dark);font-weight:800;white-space:nowrap}
+nav .sysrec-brand small{display:block;padding:0;margin-top:4px;color:var(--muted);font-size:10px;line-height:1.35;letter-spacing:0;font-weight:550}
+@media(max-width:760px){nav .sysrec-brand{flex:1 1 170px}nav .sysrec-mark{width:44px;height:44px;font-size:20px}nav .sysrec-brand strong{font-size:16px}}
+@media(max-width:420px){nav .sysrec-brand{flex-basis:100%}}
+
+.texte-droite { text-align: right; }
