@@ -182,13 +182,7 @@ button.go:hover:not(:disabled),.go:hover{background:var(--dark);border-color:var
 .themes label:has(:checked){border-color:var(--accent);background:var(--soft)}
 #progress:not(:empty){background:var(--soft);color:var(--dark)}
 progress{accent-color:var(--orange)}
-/* L'administration dispose de sa propre barre horizontale, sans menu latéral. */
-body:has(#board){display:block;padding:20px clamp(16px,3vw,44px)}
-body:has(#board) nav{position:static;height:auto;max-width:1440px;margin:0 auto 18px;display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:18px;padding:15px 20px}
-body:has(#board) nav::before{width:194px;height:65px}
-body:has(#board) nav strong{flex:1 1 250px;font-size:16px}
-body:has(#board) nav a{margin-left:auto;white-space:nowrap}
-body:has(#board) main{max-width:1440px;margin:0 auto}
+/* Les onglets administrateur sont horizontaux ; le menu principal reste à gauche. */
 #board:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
 .admin-tabs{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:var(--dark);border:1px solid var(--dark);border-radius:12px}
 .admin-tabs button{flex:0 1 auto;text-align:center;color:#f0f6f8;background:transparent;border:0;padding:12px 15px;font-size:14px;white-space:normal}
@@ -198,5 +192,5 @@ body:has(#board) main{max-width:1440px;margin:0 auto}
 #board>div[role=tabpanel]{grid-column:1;min-width:0}
 #board>footer{grid-column:1}
 @media(min-width:1100px){#summary{grid-template-columns:repeat(5,minmax(0,1fr))}}
-@media(max-width:760px){body:has(#board){padding:12px}body:has(#board) nav{padding:12px;gap:10px}body:has(#board) nav::before{width:145px;height:50px}body:has(#board) nav strong{font-size:14px;flex:1 1 160px}body:has(#board) nav a{margin-left:0}.admin-tabs button{flex:1 1 140px;font-size:13px;padding:10px 8px}.admin-tabs button:last-child{margin-left:0}}
-@media(max-width:420px){body:has(#board) nav strong{flex-basis:100%}.admin-tabs button{flex:1 1 45%}}
+@media(max-width:760px){.admin-tabs button{flex:1 1 140px;font-size:13px;padding:10px 8px}.admin-tabs button:last-child{margin-left:0}}
+@media(max-width:420px){.admin-tabs button{flex:1 1 45%}}
