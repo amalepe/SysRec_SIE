@@ -120,17 +120,40 @@
           '" max="' +
           a.total +
           '"></progress>';
-        view.innerHTML =
-          "<h2>" +
-          (a.cards.length ? "Pour vous" : "Toutes les fiches ont été ouvertes") +
-          "</h2>" +
-          a.cards
-            .map(
-              (r, i) =>
-                `<article class="row"><div><small>0${i + 1} &nbsp; / &nbsp; ${r.theme}</small><h3>${r.title}</h3><p>${r.reason}</p></div><button class="go" data-id="${r.id}">Lire la fiche →</button></article>`,
-            )
-            .join("") +
-          '<button onclick="erase()">Supprimer mon profil et mon historique</button>';
+        const courses = a.courses || [];
+        const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+        view.innerHTML = `
+          <div class="student-dashboard">
+            <section class="course-panel" aria-labelledby="courses-heading">
+              <div class="panel-heading">
+                <h2 id="courses-heading">Mes cours</h2>
+                <span class="course-count">${a.read} / ${a.total} fiches ouvertes</span>
+              </div>
+              ${courses.length ? `
+                <div class="course-table-wrap" tabindex="0" aria-label="Historique des cours">
+                  <table class="course-table">
+                    <thead><tr><th scope="col">Cours</th><th scope="col">Thème</th><th scope="col">Statut</th></tr></thead>
+                    <tbody>${courses.map(r => `
+                      <tr>
+                        <th scope="row">${esc(r.title)}</th>
+                        <td>${esc(r.theme)}</td>
+                        <td><span class="course-status ${r.completed ? "complete" : "opened"}">${r.completed ? "Terminé" : "Consulté"}</span></td>
+                      </tr>`).join("")}</tbody>
+                  </table>
+                </div>` : '<p class="empty-courses">Vous n’avez pas encore consulté de fiche.</p>'}
+            </section>
+            <section class="recommend-panel" aria-labelledby="recommend-heading">
+              <div class="panel-heading"><h2 id="recommend-heading">Recommandés pour vous</h2></div>
+              ${a.cards.length ? `<div class="recommend-grid">${a.cards.map(r => `
+                <article class="recommend-card">
+                  <small>${esc(r.theme)}</small>
+                  <h3>${esc(r.title)}</h3>
+                  <p>${esc(r.reason)}</p>
+                  <button class="go" data-id="${esc(r.id)}">Lire la fiche →</button>
+                </article>`).join("")}</div>` : '<p class="empty-courses">Toutes les fiches ont été ouvertes.</p>'}
+            </section>
+            <button class="erase-profile" onclick="erase()">Supprimer mon profil et mon historique</button>
+          </div>`;
         view
           .querySelectorAll("[data-id]")
           .forEach((b, i) => (b.onclick = () => lesson(a.cards[i].id, a.cards[i].title)));

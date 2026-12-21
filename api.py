@@ -179,6 +179,13 @@ def recommandations(user_id: str, response: Response, authorization: str = Heade
                     reason=expliquer(i, profil),
                 )
             )
+        # Historique d'affichage uniquement : aucun nouvel événement ni changement de classement.
+        terminees = {e["i"] for e in profil["events"] if e["kind"] == "done"}
+        cours = [
+            dict(id=ids[i], title=items[i]["title"], theme=items[i]["theme"],
+                 completed=i in terminees)
+            for i in reversed(profil["history"])
+        ]
         ref = secrets.token_hex(8)
         log = dict(
             **listes,
@@ -191,7 +198,7 @@ def recommandations(user_id: str, response: Response, authorization: str = Heade
         profil["logs"].append(log)
         db.enregistrer(c, profil)
     db.latence(user_id, len(profil["logs"]) - 1, (time.perf_counter() - debut) * 1000)
-    return dict(ref=ref, cards=cartes, read=len(profil["history"]), total=N)
+    return dict(ref=ref, cards=cartes, read=len(profil["history"]), total=N, courses=cours)
 
 
 class Event(BaseModel):
