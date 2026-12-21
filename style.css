@@ -16,6 +16,7 @@ h1,h2,h3{line-height:1.24;letter-spacing:-.035em}
 h1{font-size:clamp(27px,3.1vw,38px);font-weight:740;margin:7px 0 0}
 h2{font-size:24px}h3{font-size:17px}
 small{color:var(--accent);font-weight:700;font-size:12px}
+.texte-droite {text-align: right;}
 p,footer{color:var(--muted)}
 article,section,#login,details{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:24px;min-width:0;margin-bottom:16px}
 #view>section{max-width:900px;margin:0;padding:clamp(24px,3.2vw,40px)}
@@ -244,6 +245,3 @@ nav strong::after{
   nav strong::after{font-size:16px}
 }
 @media(max-width:420px){nav strong{flex-basis:100%}}
-.texte-droite {
-    text-align: right;
-}
