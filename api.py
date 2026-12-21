@@ -31,7 +31,14 @@ async def lifespan(app):
 
 
 app = FastAPI(title="SysRec SIE", lifespan=lifespan)
+@app.middleware("http")
+async def gestion_cache(request, call_next):
+    response = await call_next(request)
 
+    if request.url.path in ["/", "/admin", "/style.css"]:
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
 
 def verifier(condition, message="Accès refusé", code=403):
     if not condition:
