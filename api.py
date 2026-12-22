@@ -99,6 +99,7 @@ def inscription(p: Profil):
         version=db.version,
         arm=secrets.choice("AB"),
         history=[],
+        refused=[],
         logs=[],
         events=[],
         revision=0,
@@ -138,11 +139,11 @@ def modele_actif(c, revision):
 def classement(c, profil, config):
     uid = profil["uid"]
     signature = (
-    config["rev"],
-    config["lam"],
-    len(profil["history"]),
-    tuple(profil.get("refused", []))
-)
+        config["rev"],
+        config["lam"],
+        len(profil["history"]),
+        tuple(profil.get("refused", [])),
+    )
     ancien = cache.get(uid)
     if ancien and ancien["signature"] == signature and ancien["fin"] > time.time():
         return ancien["listes"], True
@@ -208,7 +209,7 @@ class Event(BaseModel):
     uid: str
     ref: str
     item: str
-    kind: Literal["click", "quiz", "rating", "done"]
+    kind: Literal["click", "quiz", "rating", "done", "not_interested"]
     value: int = 0
     answer: str = ""
 
@@ -220,6 +221,18 @@ def feedback(e: Event, authorization: str = Header("")):
         log = next((x for x in u["logs"] if x["ref"] == e.ref), None)
         verifier(log and e.item in ids and ids.index(e.item) in log[u["arm"]])
         i = ids.index(e.item)
+
+        # Feedback négatif : pas besoin d'avoir ouvert la fiche.
+        if e.kind == "not_interested":
+            refuses = u.setdefault("refused", [])
+
+            if i not in refuses:
+                refuses.append(i)
+                db.enregistrer(c, u)
+
+            cache.pop(e.uid, None)
+            return {"ok": True}
+
         r = items[i]
         events = [x for x in u["events"] if x["i"] == i]
         now = time.time()
