@@ -1,5 +1,3 @@
-"""Recommandation sur les fiches du catalogue français."""
-
 import csv
 import io
 from pathlib import Path
@@ -268,9 +266,14 @@ def recommander(profil, modele, lam, pop):
 
     historique = profil["history"]
 
+    # Feedback négatif
+    refuses = profil.get("refused", [])
+    beta = 0.15
+
+    # Exclure les fiches consultées et refusées
     libres = [
         i for i in range(N)
-        if i not in historique
+        if i not in historique and i not in refuses
     ]
 
     preferences = np.array(
@@ -279,6 +282,12 @@ def recommander(profil, modele, lam, pop):
     )
 
     popularite = normaliser(prior + np.log1p(pop))
+
+    # Calcul de la pénalité du feedback négatif
+    penalite = np.zeros(N)
+
+    if refuses:
+        penalite = sim[refuses].max(axis=0)
 
     # Groupe A : préférences et popularité
     groupe_a = sorted(
@@ -300,7 +309,12 @@ def recommander(profil, modele, lam, pop):
 
         mode = methode_contenu + " et préférences + MMR"
 
-    scores = 0.85 * contenu + 0.15 * popularite
+    # Score de présélection avec feedback négatif
+    scores = (
+        0.85 * contenu
+        + 0.15 * popularite
+        - beta * penalite
+    )
 
     candidats = sorted(
         libres,
@@ -318,6 +332,7 @@ def recommander(profil, modele, lam, pop):
         scores = (
             0.8 * normaliser(prediction)
             + 0.2 * contenu
+            - beta * penalite
         )
 
         mode = "SASRec + " + methode_contenu + " + MMR"

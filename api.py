@@ -1,5 +1,3 @@
-"""Routes de l'espace étudiant et de l'administration."""
-
 import os
 import secrets
 import time
@@ -139,7 +137,12 @@ def modele_actif(c, revision):
 
 def classement(c, profil, config):
     uid = profil["uid"]
-    signature = (config["rev"], config["lam"], len(profil["history"]))
+    signature = (
+    config["rev"],
+    config["lam"],
+    len(profil["history"]),
+    tuple(profil.get("refused", []))
+)
     ancien = cache.get(uid)
     if ancien and ancien["signature"] == signature and ancien["fin"] > time.time():
         return ancien["listes"], True
