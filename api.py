@@ -151,7 +151,7 @@ def classement(c, profil, config):
         return ancien["listes"], True
     modele = modele_actif(c, config["rev"])
     listes = recommander(profil, modele, config["lam"], config["pop"])
-    cache[uid] = dict(signature=signature, fin=time.time() + 60, listes=listes)
+    cache[uid] = dict(signature=signature, fin=time.time() + 120, listes=listes)
     return listes, False
 
 
