@@ -1,68 +1,66 @@
 <!doctype html>
 <html lang="fr">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Parcours · M2 SIE</title>
-    <link rel="stylesheet" href="/style.css?v=sysrec-logo-4" />
-  </head>
-  <body>
-    <nav>
-      <div class="sysrec-brand" aria-label="SysRec SIE, système de recommandation du Master SIE">
-        <span class="sysrec-mark" aria-hidden="true">SR<span class="sysrec-dot"></span></span>
-        <div class="sysrec-brand-text">
-          <strong>SysRec SIE</strong>
-          <small>Système de recommandation</small>
-        </div>
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SmartRec | Votre espace d’apprentissage personnalisé</title>
+  <link rel="stylesheet" href="/style.css?v=sysrec-logo-4" />
+</head>
+
+<body>
+  <nav>
+    <div class="sysrec-brand">
+      <img src="/SmartRec.png" alt="SmartRec" style="width:100%; height:auto; display:block;">
+    </div>
+    <a href="/admin">Administration</a>
+  </nav>
+  <main>
+    <header>
+      <div>
+        <small>ENS MEKNÈS · TN & TA</small>
+        <h1>Mon espace d’apprentissage</h1>
       </div>
-      <a href="/admin">Administration</a>
-    </nav>
-    <main>
-      <header>
-        <div>
-          <small>ENS MEKNÈS · TN & TA</small>
-          <h1>Mon espace d’apprentissage</h1>
-        </div>
-        <div id="progress"></div>
-      </header>
-      <aside id="error" role="alert"></aside>
-      <div id="view"></div>
-      <footer>
-        Mini-Projet: Système de recommandation.
-        <p class="texte-droite">AHERRAHROU Amal - MOUMY Rabab.</p>
-      </footer>
-    </main>
-    <script>
-      const $ = (id) => document.getElementById(id),
-        view = $("view");
-      // La clé du participant reste dans son navigateur.
-      let me = JSON.parse(localStorage.sie || "null"),
-        ref;
-      async function api(path, data, method) {
-        $("error").textContent = "";
-        const r = await fetch(path, {
-          method: method || (data ? "POST" : "GET"),
-          headers: { "Content-Type": "application/json", Authorization: me?.key || "" },
-          body: data ? JSON.stringify(data) : undefined,
-        });
-        if (r.status >= 500) throw Error("Service indisponible. Réessayez plus tard.");
-        const a = await r.json();
-        if (!r.ok) {
-          if (r.status === 403 && me) {
-            localStorage.removeItem("sie");
-            location.reload();
-          }
-          throw Error(
-            typeof a.detail === "string" ? a.detail : "Vérifiez les informations saisies.",
-          );
+      <div id="progress"></div>
+    </header>
+    <aside id="error" role="alert"></aside>
+    <div id="view"></div>
+    <footer>
+      Mini-Projet: Système de recommandation.
+      <p class="texte-droite">AHERRAHROU Amal - MOUMY Rabab.</p>
+    </footer>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      view = $("view");
+    // La clé du participant reste dans son navigateur.
+    let me = JSON.parse(localStorage.sie || "null"),
+      ref;
+    async function api(path, data, method) {
+      $("error").textContent = "";
+      const r = await fetch(path, {
+        method: method || (data ? "POST" : "GET"),
+        headers: { "Content-Type": "application/json", Authorization: me?.key || "" },
+        body: data ? JSON.stringify(data) : undefined,
+      });
+      if (r.status >= 500) throw Error("Service indisponible. Réessayez plus tard.");
+      const a = await r.json();
+      if (!r.ok) {
+        if (r.status === 403 && me) {
+          localStorage.removeItem("sie");
+          location.reload();
         }
-        return a;
+        throw Error(
+          typeof a.detail === "string" ? a.detail : "Vérifiez les informations saisies.",
+        );
       }
-      window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
-      async function start() {
-        if (me) return list();
-        const a = await api("/health");
-        view.innerHTML = /* HTML */ `
+      return a;
+    }
+    window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
+    async function start() {
+      if (me) return list();
+      const a = await api("/health");
+      view.innerHTML = /* HTML */ `
           <section>
             <small>PREMIÈRE VISITE</small>
             <h2>Qu’aimeriez-vous apprendre ?</h2>
@@ -102,39 +100,39 @@
             <button onclick="view.textContent='Aucune inscription effectuée.'">Refuser</button>
           </section>
         `;
-      }
-      async function join() {
-        const topics = [...document.querySelectorAll("[name=topic]:checked")].map(
-          (x) => x.value,
+    }
+    async function join() {
+      const topics = [...document.querySelectorAll("[name=topic]:checked")].map(
+        (x) => x.value,
+      );
+      if (!topics.length || !$("yes").checked)
+        throw Error(
+          "Choisissez un thème et cochez la case de consentement pour participer.",
         );
-        if (!topics.length || !$("yes").checked)
-          throw Error(
-            "Choisissez un thème et cochez la case de consentement pour participer.",
-          );
-        me = await api("/register", {
-          topics,
-          cohort: $("cohort").value,
-          consent: $("yes").checked,
-        });
-        localStorage.sie = JSON.stringify(me);
-        list();
-      }
-      // Chaque affichage reçoit une référence pour relier les retours à la bonne liste.
-      async function list() {
-        const a = await api("/recommend/" + me.uid);
-        ref = a.ref;
-        $("progress").innerHTML =
-          a.read +
-          " / " +
-          a.total +
-          ' fiches ouvertes<br><progress value="' +
-          a.read +
-          '" max="' +
-          a.total +
-          '"></progress>';
-        const courses = a.courses || [];
-        const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-        view.innerHTML = `
+      me = await api("/register", {
+        topics,
+        cohort: $("cohort").value,
+        consent: $("yes").checked,
+      });
+      localStorage.sie = JSON.stringify(me);
+      list();
+    }
+    // Chaque affichage reçoit une référence pour relier les retours à la bonne liste.
+    async function list() {
+      const a = await api("/recommend/" + me.uid);
+      ref = a.ref;
+      $("progress").innerHTML =
+        a.read +
+        " / " +
+        a.total +
+        ' fiches ouvertes<br><progress value="' +
+        a.read +
+        '" max="' +
+        a.total +
+        '"></progress>';
+      const courses = a.courses || [];
+      const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      view.innerHTML = `
           <div class="student-dashboard">
             <section class="course-panel" aria-labelledby="courses-heading">
               <div class="panel-heading">
@@ -169,46 +167,46 @@
             </section>
             <button class="erase-profile" onclick="erase()">Supprimer mon profil et mon historique</button>
           </div>`;
-        view
-          .querySelectorAll("[data-id]")
-          .forEach((b, i) => (b.onclick = () => lesson(a.cards[i].id, a.cards[i].title)));
+      view
+        .querySelectorAll("[data-id]")
+        .forEach((b, i) => (b.onclick = () => lesson(a.cards[i].id, a.cards[i].title)));
 
-        view.querySelectorAll("[data-reject]").forEach(b => {
-          b.onclick = () => notInterested(b.dataset.reject);
+      view.querySelectorAll("[data-reject]").forEach(b => {
+        b.onclick = () => notInterested(b.dataset.reject);
+      });
+    }
+    async function notInterested(id) {
+      const buttons = [...view.querySelectorAll("[data-id], [data-reject]")];
+      buttons.forEach(b => b.disabled = true);
+      try {
+        await api("/feedback", {
+          uid: me.uid,
+          ref,
+          item: id,
+          kind: "not_interested",
+          value: 0
         });
+        await list();
+      } finally {
+        buttons.forEach(b => b.disabled = false);
       }
-      async function notInterested(id) {
-        const buttons = [...view.querySelectorAll("[data-id], [data-reject]")];
-        buttons.forEach(b => b.disabled = true);
-        try {
-          await api("/feedback", {
-            uid: me.uid,
-            ref,
-            item: id,
-            kind: "not_interested",
-            value: 0
-          });
-          await list();
-        } finally {
-          buttons.forEach(b => b.disabled = false);
-        }
+    }
+    async function erase() {
+      if (confirm("Effacer définitivement votre profil et vos interactions ?")) {
+        await api("/profile/" + me.uid, null, "DELETE");
+        localStorage.removeItem("sie");
+        location.reload();
       }
-      async function erase() {
-        if (confirm("Effacer définitivement votre profil et vos interactions ?")) {
-          await api("/profile/" + me.uid, null, "DELETE");
-          localStorage.removeItem("sie");
-          location.reload();
-        }
-      }
-      let item, answers;
-      function eventFor(kind, value = 0, answer = "") {
-        return api("/feedback", { uid: me.uid, ref, item, kind, value, answer });
-      }
-      async function lesson(id, title) {
-        item = id;
-        const a = await eventFor("click");
-        answers = a.answers;
-        view.innerHTML = /* HTML */ `
+    }
+    let item, answers;
+    function eventFor(kind, value = 0, answer = "") {
+      return api("/feedback", { uid: me.uid, ref, item, kind, value, answer });
+    }
+    async function lesson(id, title) {
+      item = id;
+      const a = await eventFor("click");
+      answers = a.answers;
+      view.innerHTML = /* HTML */ `
           <section>
             <small>FICHE · ${id}</small>
             <h2>${title}</h2>
@@ -230,23 +228,24 @@
             <button onclick="list()">Quitter sans terminer</button>
           </section>
         `;
-      }
-      async function quiz(i) {
-        const a = await eventFor("quiz", 0, answers[i]);
-        $("result").textContent =
-          (a.correct ? "Bonne réponse." : "Réponse incorrecte.") +
-          (a.attempt === 1 ? " Un second essai est possible." : "");
-        if (a.attempt === 2) $("quiz").replaceChildren();
-      }
-      async function rate(n) {
-        await eventFor("rating", n);
-        $("rating").textContent = "Merci pour votre note de " + n + "/5.";
-      }
-      async function finish() {
-        await eventFor("done");
-        list();
-      }
-      start();
-    </script>
-  </body>
+    }
+    async function quiz(i) {
+      const a = await eventFor("quiz", 0, answers[i]);
+      $("result").textContent =
+        (a.correct ? "Bonne réponse." : "Réponse incorrecte.") +
+        (a.attempt === 1 ? " Un second essai est possible." : "");
+      if (a.attempt === 2) $("quiz").replaceChildren();
+    }
+    async function rate(n) {
+      await eventFor("rating", n);
+      $("rating").textContent = "Merci pour votre note de " + n + "/5.";
+    }
+    async function finish() {
+      await eventFor("done");
+      list();
+    }
+    start();
+  </script>
+</body>
+
 </html>

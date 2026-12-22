@@ -1,179 +1,183 @@
 <!doctype html>
 <html lang="fr">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Pilotage · Master SIE</title>
-    <link rel="stylesheet" href="/style.css?v=sysrec-logo-3" />
-  </head>
-  <body>
-    <nav>
-      <div class="sysrec-brand" aria-label="SysRec SIE, système de recommandation du Master SIE">
-        <span class="sysrec-mark" aria-hidden="true">SR<span class="sysrec-dot"></span></span>
-        <div class="sysrec-brand-text">
-          <strong>SysRec SIE</strong>
-          <small>Système de recommandation</small>
-        </div>
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SmartRec | Tableau de bord administrateur</title>
+  <link rel="stylesheet" href="/style.css?v=sysrec-logo-3" />
+</head>
+
+<body>
+  <nav>
+    <div class="sysrec-brand">
+      <img src="/SmartRec.png" alt="SmartRec" style="width:100%; height:auto; display:block;">
+    </div>
+    <a href="/">Espace étudiant</a>
+  </nav>
+  <main>
+    <header>
+      <div>
+        <small>EXPÉRIMENTATION TN & TA</small>
+        <h1>Suivi des parcours</h1>
       </div>
-      <a href="/">Espace étudiant</a>
-    </nav>
-    <main>
-      <header>
-        <div>
-          <small>EXPÉRIMENTATION TN & TA</small>
-          <h1>Suivi des parcours</h1>
-        </div>
-        <span id="stamp"></span>
-      </header>
-      <aside id="error" role="alert"></aside>
-      <form id="login">
-        <input
-          aria-label="Mot de passe administrateur"
-          type="password"
-          autocomplete="current-password"
-          id="pw"
-          placeholder="Mot de passe"
-          required
-        />
-        <button class="go">Se connecter</button>
-      </form>
-      <div id="board" hidden>
-        <div class="admin-tabs" role="tablist" aria-label="Rubriques du tableau de bord">
-          <button role="tab" id="tab-overview" aria-controls="overview" aria-selected="true">Vue générale</button>
-          <button role="tab" id="tab-models" aria-controls="models" aria-selected="false">Performance des modèles</button>
-          <button role="tab" id="tab-education" aria-controls="education" aria-selected="false">Pédagogie et équité</button>
-          <button role="tab" id="tab-monitoring" aria-controls="monitoring" aria-selected="false">Monitoring technique</button>
-          <button onclick="location.reload()">Déconnexion</button>
-        </div>
-        <div id="overview" role="tabpanel" aria-labelledby="tab-overview"><div id="summary" class="admin-kpis"></div></div>
-        <div id="models" role="tabpanel" aria-labelledby="tab-models" hidden>
-          <article class="row admin-controls">
-            <div>Diversité ← λ → Pertinence · <output id="val"></output>
-            <input aria-label="Lambda MMR" type="range" min="0" max="1" step=".05" id="slider" oninput="document.getElementById('val').value=this.value"/>
-            <button onclick="adjust()">Appliquer</button></div>
-          </article>
-          <div id="comparison"></div><div id="experiment"></div>
-        </div>
-        <div id="education" role="tabpanel" aria-labelledby="tab-education" hidden>
-          <div id="cohorts"></div><div id="exposures" class="grid"></div>
-        </div>
-        <div id="monitoring" role="tabpanel" aria-labelledby="tab-monitoring" hidden>
-          <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
-          <p id="status" role="status"></p>
-          <div id="technical" class="grid"></div>
-          <details><summary>Détails techniques</summary><div id="extra" class="grid"></div></details>
-        </div>
-        <footer>
-           Mini-Projet: Système de recommandation.
-           <p class="texte-droite">AHERRAHROU Amal - MOUMY Rabab.</p>
-        </footer>
+      <span id="stamp"></span>
+    </header>
+    <aside id="error" role="alert"></aside>
+    <form id="login">
+      <input aria-label="Mot de passe administrateur" type="password" autocomplete="current-password" id="pw"
+        placeholder="Mot de passe" required />
+      <button class="go">Se connecter</button>
+    </form>
+    <div id="board" hidden>
+      <div class="admin-tabs" role="tablist" aria-label="Rubriques du tableau de bord">
+        <button role="tab" id="tab-overview" aria-controls="overview" aria-selected="true">Vue générale</button>
+        <button role="tab" id="tab-models" aria-controls="models" aria-selected="false">Performance des modèles</button>
+        <button role="tab" id="tab-education" aria-controls="education" aria-selected="false">Pédagogie et
+          équité</button>
+        <button role="tab" id="tab-monitoring" aria-controls="monitoring" aria-selected="false">Monitoring
+          technique</button>
+        <button onclick="location.reload()">Déconnexion</button>
       </div>
-    </main>
-    <script>
-      const $ = (id) => document.getElementById(id);
-      let secret = "",
-        timer;
-      async function request(path, method = "GET") {
-        const r = await fetch("/admin/" + path, {
-          method,
-          headers: { Authorization: "Bearer " + secret },
-          cache: "no-store",
-        });
-        if (!r.ok)
-          throw Error(
-            r.status === 403 ? "Accès refusé" : "Opération impossible · " + r.status,
-          );
-        $("error").textContent = "";
-        return r.json();
-      }
-      window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
-      const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-      const fmt = v => esc(v == null ? "—" : typeof v === "number" ? Number(v.toFixed(5)) : v);
-      function card(name, obj) {
-        return `<article><small>${esc(name)}</small>${Object.entries(obj || {}).map(([k,v]) =>
-          `<div class="row metric"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join("")}</article>`;
-      }
-      function compare(title, groups) {
-        const entries = Object.entries(groups);
-        if (!entries.length) return "";
-        const keys = [...new Set(entries.flatMap(([,v]) => Object.keys(v || {})))];
-        return `<article><h2>${esc(title)}</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Indicateur</th>${entries.map(([n])=>`<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${keys.map(k=>`<tr><th scope="row">${esc(k)}</th>${entries.map(([,v])=>`<td>${fmt(v?.[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></article>`;
-      }
-      function renderDashboard(data) {
-        const terrain = data.Terrain || {};
-        const summaryKeys = ["Inscrits","Actifs","Interactions","Complétion / clic","Satisfaction / 5","Fiches refusées"];
-        $("summary").innerHTML = summaryKeys.filter(k=>k in terrain).map(k=>`<article><small>${esc(k)}</small><h2>${fmt(terrain[k])}</h2></article>`).join("");
-        const entries = Object.entries(data);
-        const groups = Object.fromEntries(entries.filter(([n])=>["Terrain","TN","TA"].includes(n)));
-        const models = Object.fromEntries(entries.filter(([n])=>/^[AB]\s*[-–—·:]/i.test(n)));
-        $("comparison").innerHTML = compare("Comparaison A / B", models);
-        $("experiment").innerHTML = entries.filter(([n])=>/student/i.test(n)).map(([n,v])=>card(n,v)).join("");
-        $("cohorts").innerHTML = compare("Comparaison des cohortes", groups);
-        $("exposures").innerHTML = entries.filter(([n])=>/exposition/i.test(n)).map(([n,v])=>card(n,v)).join("");
-        const service = data.Service || {};
-        const secondary = /cache|listes|transitions/i;
-        $("technical").innerHTML = card("Service",Object.fromEntries(Object.entries(service).filter(([k])=>!secondary.test(k)))) +
-          entries.filter(([n])=>/dérive|derive/i.test(n)).map(([n,v])=>card(n,v)).join("");
-        $("extra").innerHTML = card("Service · détails",Object.fromEntries(Object.entries(service).filter(([k])=>secondary.test(k)))) +
-          entries.filter(([n])=>!(n in groups)&&!(n in models)&&n!=="Service"&&!/student|exposition|dérive|derive/i.test(n)).map(([n,v])=>card(n,v)).join("");
-      }
-      const tabs = [...document.querySelectorAll(".admin-tabs [role=tab]")];
-      function activate(tab) {
-        tabs.forEach(t=>{
-          const active=t===tab;
-          t.setAttribute("aria-selected",String(active));
-          t.tabIndex=active?0:-1;
-          $(t.getAttribute("aria-controls")).hidden=!active;
-        });
-      }
-      tabs.forEach((tab,i)=>{
-        tab.tabIndex=i===0?0:-1;
-        tab.addEventListener("click",()=>activate(tab));
-        tab.addEventListener("keydown",e=>{
-          if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return;
-          e.preventDefault();
-          const next=e.key==="Home"?0:e.key==="End"?tabs.length-1:(i+(e.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length;
-          activate(tabs[next]); tabs[next].focus();
-        });
+      <div id="overview" role="tabpanel" aria-labelledby="tab-overview">
+        <div id="summary" class="admin-kpis"></div>
+      </div>
+      <div id="models" role="tabpanel" aria-labelledby="tab-models" hidden>
+        <article class="row admin-controls">
+          <div>Diversité ← λ → Pertinence · <output id="val"></output>
+            <input aria-label="Lambda MMR" type="range" min="0" max="1" step=".05" id="slider"
+              oninput="document.getElementById('val').value=this.value" />
+            <button onclick="adjust()">Appliquer</button>
+          </div>
+        </article>
+        <div id="comparison"></div>
+        <div id="experiment"></div>
+      </div>
+      <div id="education" role="tabpanel" aria-labelledby="tab-education" hidden>
+        <div id="cohorts"></div>
+        <div id="exposures" class="grid"></div>
+      </div>
+      <div id="monitoring" role="tabpanel" aria-labelledby="tab-monitoring" hidden>
+        <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
+        <p id="status" role="status"></p>
+        <div id="technical" class="grid"></div>
+        <details>
+          <summary>Détails techniques</summary>
+          <div id="extra" class="grid"></div>
+        </details>
+      </div>
+      <footer>
+        Mini-Projet: Système de recommandation.
+        <p class="texte-droite">AHERRAHROU Amal - MOUMY Rabab.</p>
+      </footer>
+    </div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let secret = "",
+      timer;
+    async function request(path, method = "GET") {
+      const r = await fetch("/admin/" + path, {
+        method,
+        headers: { Authorization: "Bearer " + secret },
+        cache: "no-store",
       });
-      async function refresh() {
-        const data = await request("metrics");
-        renderDashboard(data);
-        $("stamp").textContent = "Actualisé à " + new Date().toLocaleTimeString();
-        if ($("board").hidden) {
-          $("slider").value = $("val").value = data.Service["λ"];
-          $("board").hidden = false;
-          $("login").hidden = true;
-        }
-      }
-      $("login").onsubmit = async (e) => {
+      if (!r.ok)
+        throw Error(
+          r.status === 403 ? "Accès refusé" : "Opération impossible · " + r.status,
+        );
+      $("error").textContent = "";
+      return r.json();
+    }
+    window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
+    const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const fmt = v => esc(v == null ? "—" : typeof v === "number" ? Number(v.toFixed(5)) : v);
+    function card(name, obj) {
+      return `<article><small>${esc(name)}</small>${Object.entries(obj || {}).map(([k, v]) =>
+        `<div class="row metric"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join("")}</article>`;
+    }
+    function compare(title, groups) {
+      const entries = Object.entries(groups);
+      if (!entries.length) return "";
+      const keys = [...new Set(entries.flatMap(([, v]) => Object.keys(v || {})))];
+      return `<article><h2>${esc(title)}</h2><div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Indicateur</th>${entries.map(([n]) => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${keys.map(k => `<tr><th scope="row">${esc(k)}</th>${entries.map(([, v]) => `<td>${fmt(v?.[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></article>`;
+    }
+    function renderDashboard(data) {
+      const terrain = data.Terrain || {};
+      const summaryKeys = ["Inscrits", "Actifs", "Interactions", "Complétion / clic", "Satisfaction / 5", "Fiches refusées"];
+      $("summary").innerHTML = summaryKeys.filter(k => k in terrain).map(k => `<article><small>${esc(k)}</small><h2>${fmt(terrain[k])}</h2></article>`).join("");
+      const entries = Object.entries(data);
+      const groups = Object.fromEntries(entries.filter(([n]) => ["Terrain", "TN", "TA"].includes(n)));
+      const models = Object.fromEntries(entries.filter(([n]) => /^[AB]\s*[-–—·:]/i.test(n)));
+      $("comparison").innerHTML = compare("Comparaison A / B", models);
+      $("experiment").innerHTML = entries.filter(([n]) => /student/i.test(n)).map(([n, v]) => card(n, v)).join("");
+      $("cohorts").innerHTML = compare("Comparaison des cohortes", groups);
+      $("exposures").innerHTML = entries.filter(([n]) => /exposition/i.test(n)).map(([n, v]) => card(n, v)).join("");
+      const service = data.Service || {};
+      const secondary = /cache|listes|transitions/i;
+      $("technical").innerHTML = card("Service", Object.fromEntries(Object.entries(service).filter(([k]) => !secondary.test(k)))) +
+        entries.filter(([n]) => /dérive|derive/i.test(n)).map(([n, v]) => card(n, v)).join("");
+      $("extra").innerHTML = card("Service · détails", Object.fromEntries(Object.entries(service).filter(([k]) => secondary.test(k)))) +
+        entries.filter(([n]) => !(n in groups) && !(n in models) && n !== "Service" && !/student|exposition|dérive|derive/i.test(n)).map(([n, v]) => card(n, v)).join("");
+    }
+    const tabs = [...document.querySelectorAll(".admin-tabs [role=tab]")];
+    function activate(tab) {
+      tabs.forEach(t => {
+        const active = t === tab;
+        t.setAttribute("aria-selected", String(active));
+        t.tabIndex = active ? 0 : -1;
+        $(t.getAttribute("aria-controls")).hidden = !active;
+      });
+    }
+    tabs.forEach((tab, i) => {
+      tab.tabIndex = i === 0 ? 0 : -1;
+      tab.addEventListener("click", () => activate(tab));
+      tab.addEventListener("keydown", e => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
         e.preventDefault();
-        secret = $("pw").value;
-        $("pw").value = "";
-        await refresh();
-        timer = setInterval(refresh, 5000);
-      };
-      async function train() {
-        $("cycle").disabled = true;
-        $("status").textContent = "Cycle en cours…";
-        try {
-          const r = await request("etl", "POST");
-          $("status").textContent =
-            r.samples +
-            " transitions · " +
-            (r.trained ? "SASRec actualisé" : "Collecte en cours, seuil de 10 transitions");
-          await refresh();
-        } catch (e) {
-          $("status").textContent = "Échec du cycle";
-          throw e;
-        } finally {
-          $("cycle").disabled = false;
-        }
+        const next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        activate(tabs[next]); tabs[next].focus();
+      });
+    });
+    async function refresh() {
+      const data = await request("metrics");
+      renderDashboard(data);
+      $("stamp").textContent = "Actualisé à " + new Date().toLocaleTimeString();
+      if ($("board").hidden) {
+        $("slider").value = $("val").value = data.Service["λ"];
+        $("board").hidden = false;
+        $("login").hidden = true;
       }
-      async function adjust() {
-        await request("lambda?lam=" + $("slider").value, "POST");
+    }
+    $("login").onsubmit = async (e) => {
+      e.preventDefault();
+      secret = $("pw").value;
+      $("pw").value = "";
+      await refresh();
+      timer = setInterval(refresh, 5000);
+    };
+    async function train() {
+      $("cycle").disabled = true;
+      $("status").textContent = "Cycle en cours…";
+      try {
+        const r = await request("etl", "POST");
+        $("status").textContent =
+          r.samples +
+          " transitions · " +
+          (r.trained ? "SASRec actualisé" : "Collecte en cours, seuil de 10 transitions");
         await refresh();
+      } catch (e) {
+        $("status").textContent = "Échec du cycle";
+        throw e;
+      } finally {
+        $("cycle").disabled = false;
       }
-    </script>
-  </body>
+    }
+    async function adjust() {
+      await request("lambda?lam=" + $("slider").value, "POST");
+      await refresh();
+    }
+  </script>
+</body>
+
 </html>

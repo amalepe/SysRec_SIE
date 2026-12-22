@@ -43,6 +43,9 @@ async def gestion_cache(request, call_next):
         response.headers["Cache-Control"] = "no-store"
 
     return response
+@app.get("/SmartRec.png")
+def logo():
+    return FileResponse(root / "SmartRec.png")
 
 def verifier(condition, message="Accès refusé", code=403):
     if not condition:
