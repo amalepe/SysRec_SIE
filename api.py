@@ -1,5 +1,6 @@
 """Routes de l'espace étudiant et de l'administration."""
 
+import logging
 import os
 import secrets
 import time
@@ -7,12 +8,14 @@ from contextlib import asynccontextmanager
 from threading import Lock
 from typing import Literal
 
+import torch
 from fastapi import FastAPI, Header, HTTPException, Depends, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import database as db
-from moteur import items, ids, N, themes, recommander, charger, root, sim
+from moteur import items, ids, N, themes, recommander, charger, root, sim, sequence
 from indicateurs import indicateurs
 
 password = os.environ["ADMIN_PASSWORD"]
@@ -25,6 +28,7 @@ cache = {}
 async def lifespan(app):
     db.initialiser()
     try:
+        await run_in_threadpool(prechauffer_sasrec)
         yield
     finally:
         db.pool.close()
@@ -136,6 +140,29 @@ def modele_actif(c, revision):
                 return None
             memoire.update(revision=revision, modele=charger(ligne[0]))
         return memoire["modele"]
+
+
+def prechauffer_sasrec():
+    """Préparer la révision active sans créer de visite ni modifier les métriques."""
+    debut = time.perf_counter()
+    try:
+        with db.pool.connection() as c:
+            revision = db.etat(c)["rev"]
+            modele = modele_actif(c, revision)
+        if modele is None:
+            print("SASRec : préchauffage ignoré, aucun modèle actif.", flush=True)
+            return
+
+        # Même forme et même encodage que pour une vraie consultation.
+        with torch.inference_mode():
+            modele(torch.tensor([sequence([0])], dtype=torch.long))
+        duree = (time.perf_counter() - debut) * 1000
+        print(f"SASRec : préchauffage terminé (rev={revision}, {duree:.1f} ms).", flush=True)
+    except Exception as erreur:
+        # Une optimisation facultative ne doit pas invalider un ETL déjà validé.
+        logging.getLogger(__name__).warning(
+            "Préchauffage SASRec indisponible (%s).", type(erreur).__name__
+        )
 
 
 def classement(c, profil, config, phases):
@@ -317,4 +344,7 @@ def regler(lam: float):
 
 @app.post("/admin/etl", dependencies=[Depends(admin)])
 def etl():
-    return db.cycle_etl()
+    resultat = db.cycle_etl()
+    if resultat["trained"]:
+        prechauffer_sasrec()
+    return resultat
