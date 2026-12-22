@@ -1,4 +1,3 @@
-"""Génère le catalogue pédagogique à côté de ce script."""
 import csv
 from pathlib import Path
 

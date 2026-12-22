@@ -1,4 +1,3 @@
-"""Evaluation offline exploratoire."""
 import csv
 import numpy as np
 import torch
