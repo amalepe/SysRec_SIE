@@ -1,3 +1,5 @@
+"""Routes de l'espace étudiant et de l'administration."""
+
 import os
 import secrets
 import time
@@ -275,7 +277,19 @@ def feedback(e: Event, authorization: str = Header("")):
 @app.get("/admin/metrics", dependencies=[Depends(admin)])
 def report():
     with db.pool.connection() as c:
-        return indicateurs(db.profils(c), db.etat(c))
+        utilisateurs = db.profils(c)
+        resultats = indicateurs(utilisateurs, db.etat(c))
+
+        # Nombre de couples étudiant-fiche refusés, par cohorte.
+        for groupe in ("Terrain", "TN", "TA"):
+            if groupe in resultats:
+                resultats[groupe]["Fiches refusées"] = sum(
+                    len(p.get("refused", []))
+                    for p in utilisateurs
+                    if groupe == "Terrain" or p["cohort"] == groupe
+                )
+
+        return resultats
 
 
 @app.post("/admin/lambda", dependencies=[Depends(admin)])

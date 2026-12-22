@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Pilotage · Master SIE</title>
-    <link rel="stylesheet" href="/style.css?v=sysrec-logo-2" />
+    <link rel="stylesheet" href="/style.css?v=sysrec-logo-3" />
   </head>
   <body>
     <nav>
@@ -64,8 +64,8 @@
           <details><summary>Détails techniques</summary><div id="extra" class="grid"></div></details>
         </div>
         <footer>
-          Mini-Projet: Système de recommandation.
-         <p class="texte-droite">AHERRAHROU Amal - MOUMY Rabab.</p>
+           Mini-Projet: Système de recommandation.
+           <p class="texte-droite">AHERRAHROU Amal - MOUMY Rabab.</p>
         </footer>
       </div>
     </main>
@@ -101,7 +101,7 @@
       }
       function renderDashboard(data) {
         const terrain = data.Terrain || {};
-        const summaryKeys = ["Inscrits","Actifs","Interactions","Complétion / clic","Satisfaction / 5"];
+        const summaryKeys = ["Inscrits","Actifs","Interactions","Complétion / clic","Satisfaction / 5","Fiches refusées"];
         $("summary").innerHTML = summaryKeys.filter(k=>k in terrain).map(k=>`<article><small>${esc(k)}</small><h2>${fmt(terrain[k])}</h2></article>`).join("");
         const entries = Object.entries(data);
         const groups = Object.fromEntries(entries.filter(([n])=>["Terrain","TN","TA"].includes(n)));

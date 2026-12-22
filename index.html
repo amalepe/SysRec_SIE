@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Parcours · M2 SIE</title>
-    <link rel="stylesheet" href="/style.css?v=sysrec-logo-3" />
+    <link rel="stylesheet" href="/style.css?v=sysrec-logo-4" />
   </head>
   <body>
     <nav>
@@ -161,8 +161,10 @@
                   <small>${esc(r.theme)}</small>
                   <h3>${esc(r.title)}</h3>
                   <p>${esc(r.reason)}</p>
-                  <button class="go" data-id="${esc(r.id)}">Lire la fiche →</button>
-                  <button type="button" data-reject="${esc(r.id)}">Pas intéressé</button>
+                  <div class="card-actions">
+                    <button class="go" type="button" data-id="${esc(r.id)}">Lire la fiche →</button>
+                    <button type="button" data-reject="${esc(r.id)}">Pas intéressé</button>
+                  </div>
                 </article>`).join("")}</div>` : '<p class="empty-courses">Aucune recommandation disponible pour le moment.</p>'}
             </section>
             <button class="erase-profile" onclick="erase()">Supprimer mon profil et mon historique</button>
