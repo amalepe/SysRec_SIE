@@ -206,3 +206,42 @@ nav .sysrec-brand small{display:block;padding:0;margin-top:4px;color:var(--muted
 @media(max-width:420px){nav .sysrec-brand{flex-basis:100%}}
 
 .texte-droite { text-align: right; }
+
+
+/* Participation volontaire et confidentialité : espace étudiant. */
+.privacy-notice {
+  background: #f0f5f7;
+  border-left: 4px solid #245e73;
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 16px 0;
+}
+
+.privacy-notice h3 {
+  font-size: 16px;
+  line-height: 1.4;
+  color: #153b4d;
+  margin: 0 0 10px;
+}
+
+.privacy-notice p {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 6px 0;
+  color: #506573;
+}
+
+.privacy-notice strong {
+  color: #245e73;
+  font-weight: 700;
+}
+
+.privacy-notice p:last-child {
+  margin-bottom: 0;
+}
+
+@media (max-width: 420px) {
+  .privacy-notice {
+    padding: 12px 14px;
+  }
+}
