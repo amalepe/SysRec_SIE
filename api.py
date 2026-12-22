@@ -138,7 +138,7 @@ def modele_actif(c, revision):
         return memoire["modele"]
 
 
-def classement(c, profil, config):
+def classement(c, profil, config, phases):
     uid = profil["uid"]
     signature = (
         config["rev"],
@@ -149,8 +149,10 @@ def classement(c, profil, config):
     ancien = cache.get(uid)
     if ancien and ancien["signature"] == signature and ancien["fin"] > time.time():
         return ancien["listes"], True
+    depart = time.perf_counter()
     modele = modele_actif(c, config["rev"])
-    listes = recommander(profil, modele, config["lam"], config["pop"])
+    phases["modele"] = (time.perf_counter() - depart) * 1000
+    listes = recommander(profil, modele, config["lam"], config["pop"], phases=phases)
     cache[uid] = dict(signature=signature, fin=time.time() + 120, listes=listes)
     return listes, False
 
@@ -171,9 +173,14 @@ def recommandations(user_id: str, response: Response, authorization: str = Heade
     debut = time.perf_counter()
     response.headers["Cache-Control"] = "no-store"
     with db.pool.connection() as c:
-        profil = etudiant(c, user_id, authorization)
-        config = db.etat(c)
-        listes, hit = classement(c, profil, config)
+        connexion = time.perf_counter()
+        profil, config = db.contexte(c, user_id, authorization)
+        verifier(profil is not None)
+        lecture = time.perf_counter()
+        phases = dict(pool=(connexion-debut)*1000, lecture=(lecture-connexion)*1000)
+        listes, hit = classement(c, profil, config, phases)
+        classement_fini = time.perf_counter()
+        phases["classement"] = (classement_fini-lecture)*1000
         cartes = []
         for i in listes[profil["arm"]]:
             r = items[i]
@@ -201,9 +208,18 @@ def recommandations(user_id: str, response: Response, authorization: str = Heade
             lam=config["lam"],
             rev=config["rev"]
         )
-        profil["logs"].append(log)
-        db.enregistrer(c, profil)
-    db.latence(user_id, len(profil["logs"]) - 1, (time.perf_counter() - debut) * 1000)
+        preparation = time.perf_counter()
+        indice = db.ajouter_log(c, user_id, log)
+        ecriture = time.perf_counter()
+    fin = time.perf_counter()
+    phases.update(cartes=(preparation-classement_fini)*1000,
+                  ecriture=(ecriture-preparation)*1000, commit=(fin-ecriture)*1000)
+    db.latence(user_id, indice, (fin-debut)*1000,
+               {k: round(v, 3) for k, v in phases.items()})
+    total = (time.perf_counter()-debut)*1000
+    if total >= 100:
+        print(f"recommend total_ms={total:.2f} mesure_ms={(fin-debut)*1000:.2f} "
+              f"journal_ms={(time.perf_counter()-fin)*1000:.2f} cache={hit}", flush=True)
     return dict(ref=ref, cards=cartes, read=len(profil["history"]), total=N, courses=cours)
 
 

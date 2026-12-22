@@ -1,3 +1,4 @@
+import time
 import csv
 import io
 from pathlib import Path
@@ -230,6 +231,10 @@ def normaliser(valeurs):
 def diversifier(candidats, scores, lam):
     """MMR pénalise les fiches proches de celles déjà retenues."""
 
+    if lam == 1:
+        # À poids de diversité nul, un tri stable conserve les mêmes égalités.
+        return sorted(candidats, key=lambda i: scores[i], reverse=True)[:K]
+
     selection = []
     restants = candidats.copy()
 
@@ -262,7 +267,7 @@ def diversifier(candidats, scores, lam):
 # ==================================================
 
 @torch.inference_mode()
-def recommander(profil, modele, lam, pop):
+def recommander(profil, modele, lam, pop, phases=None):
 
     historique = profil["history"]
 
@@ -325,9 +330,12 @@ def recommander(profil, modele, lam, pop):
     # Re-ranking avec SASRec
     if historique and modele is not None:
 
+        depart = time.perf_counter()
         x = torch.tensor([sequence(historique)])
 
         prediction = modele(x)[0].numpy()
+        if phases is not None:
+            phases["sasrec"] = (time.perf_counter()-depart)*1000
 
         scores = (
             0.8 * normaliser(prediction)
@@ -338,7 +346,10 @@ def recommander(profil, modele, lam, pop):
         mode = "SASRec + " + methode_contenu + " + MMR"
 
     # Diversification finale
+    depart = time.perf_counter()
     groupe_b = diversifier(candidats, scores, lam)
+    if phases is not None:
+        phases["mmr"] = (time.perf_counter()-depart)*1000
 
     # Calcul de la nouveauté
     probabilites = (np.array(pop) + 1) / (sum(pop) + N)

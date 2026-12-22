@@ -294,19 +294,37 @@ def cycle_etl():
         }
 
 
-def latence(uid, indice, ms):
+def contexte(c, uid, cle):
+    """Même verrou étudiant, sans transférer les anciens logs ni le catalogue."""
+    ligne = c.execute("""
+        SELECT u.secret, u.profile - 'logs',
+               s.config->'rev', s.config->'lam', s.config->'pop'
+        FROM sie_users u CROSS JOIN sie_state s
+        WHERE u.uid=%s AND s.id=1
+        FOR UPDATE OF u
+    """, (uid,)).fetchone()
+    if not ligne or not secrets.compare_digest(ligne[0], empreinte(cle)):
+        return None, None
+    return ligne[1], dict(rev=ligne[2], lam=ligne[3], pop=ligne[4])
 
-    # Ajouter la durée après validation de la transaction.
+
+def ajouter_log(c, uid, log):
+    # Le profil partiel ne doit jamais remplacer le profil complet.
+    return c.execute("""
+        UPDATE sie_users SET profile = profile || jsonb_build_object(
+            'logs', (profile->'logs') || %s::jsonb,
+            'revision', (profile->>'revision')::bigint + 1
+        ) WHERE uid=%s
+        RETURNING jsonb_array_length(profile->'logs') - 1
+    """, (Jsonb([log]), uid)).fetchone()[0]
+
+
+def latence(uid, indice, ms, phases):
+    # Conserver la même limite de mesure que dans le tableau de bord initial.
     with pool.connection() as c:
-
-        c.execute(
-            """
+        c.execute("""
             UPDATE sie_users SET profile=jsonb_set(
-                profile,
-                ARRAY['logs',%s,'ms'],
-                to_jsonb(%s::float)
-            )
-            WHERE uid=%s
-            """,
-            (str(indice), ms, uid),
-        )
+                profile, ARRAY['logs', %s::text],
+                (profile->'logs'->%s::int) || %s::jsonb
+            ) WHERE uid=%s
+        """, (str(indice), indice, Jsonb(dict(ms=ms, phases=phases)), uid))
