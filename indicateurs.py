@@ -150,15 +150,37 @@ def indicateurs(users, cfg):
             for i in ligne[u["arm"]]:
                 exposition[items[i]["theme"]] += 1
     result["Expositions · français"] = dict(exposition)
-    ms = [l["ms"] for l in logs if "ms" in l]
-    p95 = round(float(np.percentile(ms, 95)), 2) if ms else None
+    # Latence : même fenêtre que diagnostic_phases.py, tous étudiants confondus.
+    from math import isfinite
+    from statistics import mean as moyenne_latence
+
+    mesures = []
+    for trace in logs:
+        if not trace.get("phases"):
+            continue
+        try:
+            instant = float(trace["t"])
+            duree = float(trace["ms"])
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        if isfinite(instant) and isfinite(duree) and duree >= 0:
+            mesures.append((instant, duree))
+    mesures.sort(key=lambda mesure: mesure[0])
+    ms = [duree for _, duree in mesures[-100:]]
+    p95 = None
+    if ms:
+        valeurs = sorted(ms)
+        i, reste = divmod(95 * (len(valeurs) - 1), 100)
+        p95 = valeurs[i]
+        if reste:
+            p95 += (valeurs[i + 1] - valeurs[i]) * reste / 100
     date = "Non lancé"
     if cfg["etl"]:
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
     result["Service"] = {
         "Listes": len(logs),
-        "Moyenne ms": mean(ms),
-        "P95 ms": p95,
+        "Moyenne ms": round(moyenne_latence(ms), 2) if ms else None,
+        "P95 ms": round(p95, 2) if ms else None,
         "P95 sous 100 ms": None if p95 is None else ("Oui" if p95 < 100 else "Non"),
         "Cache": mean([l["hit"] for l in logs]),
         "λ": cfg["lam"],
