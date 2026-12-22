@@ -162,13 +162,34 @@
                   <h3>${esc(r.title)}</h3>
                   <p>${esc(r.reason)}</p>
                   <button class="go" data-id="${esc(r.id)}">Lire la fiche →</button>
-                </article>`).join("")}</div>` : '<p class="empty-courses">Toutes les fiches ont été ouvertes.</p>'}
+                  <button type="button" data-reject="${esc(r.id)}">Pas intéressé</button>
+                </article>`).join("")}</div>` : '<p class="empty-courses">Aucune recommandation disponible pour le moment.</p>'}
             </section>
             <button class="erase-profile" onclick="erase()">Supprimer mon profil et mon historique</button>
           </div>`;
         view
           .querySelectorAll("[data-id]")
           .forEach((b, i) => (b.onclick = () => lesson(a.cards[i].id, a.cards[i].title)));
+
+        view.querySelectorAll("[data-reject]").forEach(b => {
+          b.onclick = () => notInterested(b.dataset.reject);
+        });
+      }
+      async function notInterested(id) {
+        const buttons = [...view.querySelectorAll("[data-id], [data-reject]")];
+        buttons.forEach(b => b.disabled = true);
+        try {
+          await api("/feedback", {
+            uid: me.uid,
+            ref,
+            item: id,
+            kind: "not_interested",
+            value: 0
+          });
+          await list();
+        } finally {
+          buttons.forEach(b => b.disabled = false);
+        }
       }
       async function erase() {
         if (confirm("Effacer définitivement votre profil et vos interactions ?")) {
