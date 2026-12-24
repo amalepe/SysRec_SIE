@@ -210,28 +210,22 @@ def indicateurs(users, cfg):
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
     result["Service"] = {
         "Listes": len(logs),
-        "Depuis le dernier ETL · mesures (max. 100)": courant["N"],
-        "Moyenne après ETL (ms)": courant["Moyenne ms"],
-        "P95 après ETL (ms)": courant["P95 ms"],
-        "P95 après ETL < 100 ms": courant["P95 sous 100 ms"],
-        "Suivi ETL": (
-            "ETL à relancer" if not cfg.get("etl") else
-            "Modèle indisponible" if cfg.get("samples", 0) < 10 else
-            "En attente de mesures" if not actives else
-            "Échantillon partiel" if len(actives) < 100 else
-            "100 dernières mesures"
+        "P95 après ETL (cible < 100 ms)": (
+            f"{courant['P95 ms']:.2f} ms".replace(".", ",") if actives
+            else "En attente" if cfg.get("etl") else "ETL non lancé"
         ),
-        "Toutes révisions · mesures avec étapes": historique["N"],
-        "Moyenne ms": historique["Moyenne ms"],
-        "P95 ms": historique["P95 ms"],
-        "P95 sous 100 ms": historique["P95 sous 100 ms"],
-        "Diagnostic · mesures datées": classique["N"],
-        "P95 diagnostic.py (ms)": classique["P95 ms"],
+        "Requêtes mesurées (max. 100)": courant["N"],
         "Cache": mean([l["hit"] for l in logs]),
         "λ": cfg["lam"],
         "Transitions ETL": cfg["samples"],
         "Dernier ETL (UTC)": date,
         "SASRec disponible": "Oui" if cfg["samples"] >= 10 else "Non",
+    }
+    result["Latence · détails"] = {
+        "Moyenne après ETL (ms)": courant["Moyenne ms"],
+        "P95 après ETL sous 100 ms": courant["P95 sous 100 ms"],
+        "P95 toutes révisions avec étapes (ms)": historique["P95 ms"],
+        "P95 toutes mesures datées (ms)": classique["P95 ms"],
     }
     events.sort(key=lambda e: e["t"])
     result["Dérive · indices"] = {
