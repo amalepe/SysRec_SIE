@@ -221,12 +221,6 @@ def indicateurs(users, cfg):
         "Dernier ETL (UTC)": date,
         "SASRec disponible": "Oui" if cfg["samples"] >= 10 else "Non",
     }
-    result["Latence · détails"] = {
-        "Moyenne après ETL (ms)": courant["Moyenne ms"],
-        "P95 après ETL sous 100 ms": courant["P95 sous 100 ms"],
-        "P95 toutes révisions avec étapes (ms)": historique["P95 ms"],
-        "P95 toutes mesures datées (ms)": classique["P95 ms"],
-    }
     events.sort(key=lambda e: e["t"])
     result["Dérive · indices"] = {
         "Données": derive([e["kind"] for e in events]),
