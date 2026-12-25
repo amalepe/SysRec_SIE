@@ -203,29 +203,19 @@ def indicateurs(users, cfg):
     # Fenêtres séparées, sans modification des journaux.
     toutes, recentes, actives = fenetres_latence(logs, cfg)
     courant = resume_latence(actives)
-    historique = resume_latence(recentes)
-    classique = resume_latence(toutes)
     date = "Non lancé"
     if cfg["etl"]:
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
     result["Service"] = {
         "Listes": len(logs),
-        "P95 après ETL (cible < 100 ms)": (
-            f"{courant['P95 ms']:.2f} ms".replace(".", ",") if actives
-            else "En attente" if cfg.get("etl") else "ETL non lancé"
-        ),
-        "Requêtes mesurées (max. 100)": courant["N"],
+        "Moyenne ms": courant["Moyenne ms"],
+        "P95 ms": courant["P95 ms"],
+        "P95 sous 100 ms": courant["P95 sous 100 ms"],
         "Cache": mean([l["hit"] for l in logs]),
         "λ": cfg["lam"],
         "Transitions ETL": cfg["samples"],
         "Dernier ETL (UTC)": date,
         "SASRec disponible": "Oui" if cfg["samples"] >= 10 else "Non",
-    }
-    result["Latence · détails"] = {
-        "Moyenne après ETL (ms)": courant["Moyenne ms"],
-        "P95 après ETL sous 100 ms": courant["P95 sous 100 ms"],
-        "P95 toutes révisions avec étapes (ms)": historique["P95 ms"],
-        "P95 toutes mesures datées (ms)": classique["P95 ms"],
     }
     events.sort(key=lambda e: e["t"])
     result["Dérive · indices"] = {
