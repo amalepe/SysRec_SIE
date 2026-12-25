@@ -131,56 +131,6 @@ def derive(valeurs):
     return f"{statut} ({distance:.2f})"
 
 
-def fenetres_latence(logs, cfg):
-    """Les trois fenêtres sont indépendantes et limitées à 100 observations."""
-    from math import isfinite
-
-    def nombre(x):
-        try:
-            v = float(x)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        return v if isfinite(v) and v >= 0 else None
-
-    debut = nombre(cfg.get("etl"))
-    revision = cfg.get("rev")
-    toutes, recentes, actives = [], [], []
-    for trace in logs:
-        t, ms = nombre(trace.get("t")), nombre(trace.get("ms"))
-        if t is None or ms is None:
-            continue
-        toutes.append((t, ms))
-        if not trace.get("phases"):
-            continue
-        recentes.append((t, ms))
-        if (debut and t >= debut and revision is not None
-                and str(trace.get("rev")) == str(revision)):
-            actives.append((t, ms))
-
-    def dernieres(lignes):
-        lignes.sort(key=lambda ligne: ligne[0])
-        return [ms for _, ms in lignes[-100:]]
-
-    return dernieres(toutes), dernieres(recentes), dernieres(actives)
-
-
-def resume_latence(ms):
-    from statistics import mean as moyenne
-    p95 = None
-    if ms:
-        valeurs = sorted(ms)
-        i, reste = divmod(95 * (len(valeurs) - 1), 100)
-        p95 = valeurs[i]
-        if reste:
-            p95 += (valeurs[i + 1] - valeurs[i]) * reste / 100
-    return {
-        "N": len(ms),
-        "Moyenne ms": round(moyenne(ms), 2) if ms else None,
-        "P95 ms": round(p95, 2) if ms else None,
-        "P95 sous 100 ms": None if p95 is None else ("Oui" if p95 < 100 else "Non"),
-    }
-
-
 def indicateurs(users, cfg):
     from datetime import datetime, timezone
 
@@ -200,21 +150,38 @@ def indicateurs(users, cfg):
             for i in ligne[u["arm"]]:
                 exposition[items[i]["theme"]] += 1
     result["Expositions · français"] = dict(exposition)
-    # Fenêtres séparées, sans modification des journaux.
-    toutes, recentes, actives = fenetres_latence(logs, cfg)
-    courant = resume_latence(actives)
-    historique = resume_latence(recentes)
-    classique = resume_latence(toutes)
+    # Latence : même fenêtre que diagnostic_phases.py, tous étudiants confondus.
+    from math import isfinite
+    from statistics import mean as moyenne_latence
+
+    mesures = []
+    for trace in logs:
+        if not trace.get("phases"):
+            continue
+        try:
+            instant = float(trace["t"])
+            duree = float(trace["ms"])
+        except (KeyError, ValueError, TypeError, OverflowError):
+            continue
+        if isfinite(instant) and isfinite(duree) and duree >= 0:
+            mesures.append((instant, duree))
+    mesures.sort(key=lambda mesure: mesure[0])
+    ms = [duree for _, duree in mesures[-100:]]
+    p95 = None
+    if ms:
+        valeurs = sorted(ms)
+        i, reste = divmod(95 * (len(valeurs) - 1), 100)
+        p95 = valeurs[i]
+        if reste:
+            p95 += (valeurs[i + 1] - valeurs[i]) * reste / 100
     date = "Non lancé"
     if cfg["etl"]:
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
     result["Service"] = {
         "Listes": len(logs),
-        "P95 après ETL (cible < 100 ms)": (
-            f"{courant['P95 ms']:.2f} ms".replace(".", ",") if actives
-            else "En attente" if cfg.get("etl") else "ETL non lancé"
-        ),
-        "Requêtes mesurées (max. 100)": courant["N"],
+        "Moyenne ms": round(moyenne_latence(ms), 2) if ms else None,
+        "P95 ms": round(p95, 2) if ms else None,
+        "P95 sous 100 ms": None if p95 is None else ("Oui" if p95 < 100 else "Non"),
         "Cache": mean([l["hit"] for l in logs]),
         "λ": cfg["lam"],
         "Transitions ETL": cfg["samples"],
