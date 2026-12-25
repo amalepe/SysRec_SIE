@@ -9,7 +9,7 @@ from threading import Lock
 from typing import Literal
 
 import torch
-from fastapi import FastAPI, Header, HTTPException, Depends, Response
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Depends, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -168,22 +168,50 @@ def prechauffer_sasrec():
         )
 
 
+def signature_liste(profil, config):
+    return (config["rev"], config["lam"], tuple(profil["history"]),
+            tuple(profil.get("refused", [])), tuple(profil["topics"]))
+
+
+def preparer_liste(entree, profil):
+    """Après le clic, sans écriture, sans exposition, sans connexion SQL."""
+    try:
+        config = entree["config"]
+        with verrou:
+            if memoire.get("revision") != config["rev"]:
+                return
+            modele = memoire.get("modele")
+        if modele is None or cache.get(profil["uid"]) is not entree:
+            return
+        debut = time.perf_counter()
+        listes = recommander(profil, modele, config["lam"], config["pop"])
+        # Modifier uniquement l'objet d'origine. Une suppression, un nouveau
+        # classement ou un refus ne peuvent pas être annulés par cette tâche.
+        entree["preparee"] = (signature_liste(profil, config), time.time()+120, listes)
+        ms = (time.perf_counter()-debut)*1000
+        if ms >= 100:
+            print(f"precalcul lent ms={ms:.2f}", flush=True)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Préparation ignorée (%s)", type(exc).__name__)
+
+
 def classement(c, profil, config, phases):
     uid = profil["uid"]
-    signature = (
-        config["rev"],
-        config["lam"],
-        len(profil["history"]),
-        tuple(profil.get("refused", [])),
-    )
+    signature = signature_liste(profil, config)
     ancien = cache.get(uid)
-    if ancien and ancien["signature"] == signature and ancien["fin"] > time.time():
-        return ancien["listes"], True
+    if ancien:
+        if ancien["signature"] == signature and ancien["fin"] > time.time():
+            return ancien["listes"], True
+        pret = ancien.get("preparee")
+        if pret and pret[0] == signature and pret[1] > time.time():
+            phases["precalcul"] = 1
+            cache[uid] = dict(signature=signature, fin=pret[1], listes=pret[2], config=config)
+            return pret[2], True
     depart = time.perf_counter()
     modele = modele_actif(c, config["rev"])
     phases["modele"] = (time.perf_counter() - depart) * 1000
     listes = recommander(profil, modele, config["lam"], config["pop"], phases=phases)
-    cache[uid] = dict(signature=signature, fin=time.time() + 120, listes=listes)
+    cache[uid] = dict(signature=signature, fin=time.time()+120, listes=listes, config=config)
     return listes, False
 
 
@@ -241,15 +269,20 @@ def recommandations(user_id: str, response: Response, authorization: str = Heade
         preparation = time.perf_counter()
         indice = db.ajouter_log(c, user_id, log)
         ecriture = time.perf_counter()
+        # La liste doit être durable avant que son identifiant soit envoyé.
+        c.commit()
+        valide = time.perf_counter()
     fin = time.perf_counter()
     phases.update(cartes=(preparation-classement_fini)*1000,
-                  ecriture=(ecriture-preparation)*1000, commit=(fin-ecriture)*1000)
+                  ecriture=(ecriture-preparation)*1000, commit=(valide-ecriture)*1000, retour_pool=(fin-valide)*1000)
     db.latence(user_id, indice, (fin-debut)*1000,
                {k: round(v, 3) for k, v in phases.items()})
     total = (time.perf_counter()-debut)*1000
     if total >= 100:
         print(f"recommend total_ms={total:.2f} mesure_ms={(fin-debut)*1000:.2f} "
-              f"journal_ms={(time.perf_counter()-fin)*1000:.2f} cache={hit}", flush=True)
+              f"journal_ms={(time.perf_counter()-fin)*1000:.2f} cache={hit} "
+              f"commit_ms={phases['commit']:.2f} retour_pool_ms={phases['retour_pool']:.2f} "
+              f"sasrec_ms={phases.get('sasrec', 0):.2f}", flush=True)
     return dict(ref=ref, cards=cartes, read=len(profil["history"]), total=N, courses=cours)
 
 
@@ -263,7 +296,7 @@ class Event(BaseModel):
 
 
 @app.post("/feedback")
-def feedback(e: Event, authorization: str = Header("")):
+def feedback(e: Event, background_tasks: BackgroundTasks, authorization: str = Header("")):
     with db.pool.connection() as c:
         u = etudiant(c, e.uid, authorization)
         log = next((x for x in u["logs"] if x["ref"] == e.ref), None)
@@ -317,25 +350,33 @@ def feedback(e: Event, authorization: str = Header("")):
                     v = round(min(now - events[0]["t"], 1800), 2)
         u["events"].append(dict(i=i, ref=e.ref, t=now, kind=e.kind, v=v))
         db.enregistrer(c, u)
-        return result
+    if e.kind == "click":
+        entree = cache.get(e.uid)
+        if entree is not None:
+            # Ne garder que les entrées nécessaires au calcul.
+            petit = {k: u[k] for k in ("uid", "history", "topics")}
+            petit["refused"] = u.get("refused", [])
+            background_tasks.add_task(preparer_liste, entree, petit)
+    return result
 
 
 @app.get("/admin/metrics", dependencies=[Depends(admin)])
 def report():
     with db.pool.connection() as c:
         utilisateurs = db.profils(c)
-        resultats = indicateurs(utilisateurs, db.etat(c))
+        etat = db.etat(c)
+    resultats = indicateurs(utilisateurs, etat)
 
-        # Nombre de couples étudiant-fiche refusés, par cohorte.
-        for groupe in ("Terrain", "TN", "TA"):
-            if groupe in resultats:
-                resultats[groupe]["Fiches refusées"] = sum(
-                    len(p.get("refused", []))
-                    for p in utilisateurs
-                    if groupe == "Terrain" or p["cohort"] == groupe
-                )
+    # Nombre de couples étudiant-fiche refusés, par cohorte.
+    for groupe in ("Terrain", "TN", "TA"):
+        if groupe in resultats:
+            resultats[groupe]["Fiches refusées"] = sum(
+                len(p.get("refused", []))
+                for p in utilisateurs
+                if groupe == "Terrain" or p["cohort"] == groupe
+            )
 
-        return resultats
+    return resultats
 
 
 @app.post("/admin/lambda", dependencies=[Depends(admin)])
