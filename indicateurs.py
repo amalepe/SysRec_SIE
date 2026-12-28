@@ -1,3 +1,4 @@
+import os
 import numpy as np
 from scipy.stats import ttest_ind
 from collections import Counter
@@ -201,16 +202,31 @@ def indicateurs(users, cfg):
                 exposition[items[i]["theme"]] += 1
     result["Expositions · français"] = dict(exposition)
     # Fenêtres séparées, sans modification des journaux.
-    toutes, recentes, actives = fenetres_latence(logs, cfg)
-    courant = resume_latence(actives)
+    _, _, actives = fenetres_latence(logs, cfg)
+    apres_etl = resume_latence(actives)
+    deploiement = os.getenv("RAILWAY_DEPLOYMENT_ID")
+    if deploiement:
+        selection = (ligne for ligne in logs if ligne.get("deploiement") == deploiement)
+        _, mesures, _ = fenetres_latence(selection, cfg)
+        courant = resume_latence(mesures)
+        periode = "déploiement"
+    else:
+        courant = apres_etl
+        periode = "après ETL"
+    result["Dernier ETL · 100 mesures maximum"] = {
+        "Requêtes mesurées": apres_etl["N"],
+        "Moyenne ms": apres_etl["Moyenne ms"],
+        "P95 ms": apres_etl["P95 ms"],
+        "P95 sous 100 ms": apres_etl["P95 sous 100 ms"],
+    }
     date = "Non lancé"
     if cfg["etl"]:
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
     result["Service"] = {
         "Listes": len(logs),
-        "Moyenne ms": courant["Moyenne ms"],
-        "P95 ms": courant["P95 ms"],
-        "P95 sous 100 ms": courant["P95 sous 100 ms"],
+        f"Moyenne ms · {periode}": courant["Moyenne ms"],
+        f"P95 ms · {periode} (n = {courant['N']})": courant["P95 ms"],
+        "P95 sous 100 ms": courant["P95 sous 100 ms"] or "En attente",
         "Cache": mean([l["hit"] for l in logs]),
         "λ": cfg["lam"],
         "Transitions ETL": cfg["samples"],

@@ -331,6 +331,7 @@ def recommandations(user_id: str, response: Response, authorization: str = Heade
             t=time.time(),
             ref=ref,
             hit=hit,
+            deploiement=os.getenv("RAILWAY_DEPLOYMENT_ID") or None,
             lam=config["lam"],
             rev=config["rev"]
         )
