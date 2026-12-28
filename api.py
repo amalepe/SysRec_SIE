@@ -21,6 +21,53 @@ password = os.environ["ADMIN_PASSWORD"]
 if len(password) < 12:
     raise RuntimeError("ADMIN_PASSWORD doit contenir au moins 12 caractères")
 cache = {}
+CACHE_TTL_SECONDS = 120
+
+# Les compteurs HTTP sont locaux au processus : aucun accès SQL par requête.
+compteurs_http = {"total": 0, "5xx": 0}
+verrou_http = Lock()
+verrou_etl = Lock()
+
+
+def enregistrer_statut_http(statut):
+    with verrou_http:
+        compteurs_http["total"] += 1
+        if 500 <= statut < 600:
+            compteurs_http["5xx"] += 1
+
+
+def mesures_http():
+    with verrou_http:
+        return compteurs_http.copy()
+
+
+class SuiviHTTP:
+    """Compter chaque réponse HTTP une fois, y compris les erreurs non gérées."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+
+        compte = False
+
+        async def suivre_envoi(message):
+            nonlocal compte
+            await send(message)
+            if message["type"] == "http.response.start" and not compte:
+                enregistrer_statut_http(message["status"])
+                compte = True
+
+        try:
+            await self.app(scope, receive, suivre_envoi)
+        except Exception:
+            # ServerErrorMiddleware de FastAPI renvoie un 500 si la réponse
+            # n'a pas commencé. Ne pas compter deux fois une réponse déjà émise.
+            if not compte:
+                enregistrer_statut_http(500)
+            raise
 
 
 def intervalle_prechauffage():
@@ -87,6 +134,7 @@ async def lifespan(app):
     try:
         await run_in_threadpool(prechauffer_sasrec)
         intervalle = intervalle_prechauffage()
+        app.state.intervalle_prechauffage = intervalle
         print(f"SmartRec warmup: intervalle={intervalle}s", flush=True)
         if intervalle:
             tache = asyncio.create_task(boucle_prechauffage(arret, intervalle))
@@ -109,6 +157,11 @@ async def gestion_cache(request, call_next):
         response.headers["Cache-Control"] = "no-store"
 
     return response
+
+
+app.add_middleware(SuiviHTTP)
+
+
 @app.get("/SmartRec.png")
 def logo():
     return FileResponse(root / "SmartRec.png")
@@ -253,7 +306,7 @@ def preparer_liste(entree, profil):
         listes = recommander(profil, modele, config["lam"], config["pop"])
         # Modifier uniquement l'objet d'origine. Une suppression, un nouveau
         # classement ou un refus ne peuvent pas être annulés par cette tâche.
-        entree["preparee"] = (signature_liste(profil, config), time.time()+120, listes)
+        entree["preparee"] = (signature_liste(profil, config), time.time()+CACHE_TTL_SECONDS, listes)
         ms = (time.perf_counter()-debut)*1000
         if ms >= 100:
             print(f"precalcul lent ms={ms:.2f}", flush=True)
@@ -277,7 +330,7 @@ def classement(c, profil, config, phases):
     modele = modele_actif(c, config["rev"])
     phases["modele"] = (time.perf_counter() - depart) * 1000
     listes = recommander(profil, modele, config["lam"], config["pop"], phases=phases)
-    cache[uid] = dict(signature=signature, fin=time.time()+120, listes=listes, config=config)
+    cache[uid] = dict(signature=signature, fin=time.time()+CACHE_TTL_SECONDS, listes=listes, config=config)
     return listes, False
 
 
@@ -432,7 +485,13 @@ def report():
     with db.pool.connection() as c:
         utilisateurs = db.profils(c)
         etat = db.etat(c)
-    resultats = indicateurs(utilisateurs, etat)
+    resultats = indicateurs(utilisateurs, etat, http=mesures_http())
+
+    # Les paramètres affichés sont ceux réellement utilisés par le service.
+    resultats["Détails techniques"]["Durée du cache (s)"] = CACHE_TTL_SECONDS
+    resultats["Détails techniques"]["Préchauffage (s)"] = getattr(
+        app.state, "intervalle_prechauffage", None
+    )
 
     # Nombre de couples étudiant-fiche refusés, par cohorte.
     for groupe in ("Terrain", "TN", "TA"):
@@ -453,9 +512,55 @@ def regler(lam: float):
     return {"lam": lam}
 
 
+def conserver_duree_etl(debut_utc, fin_utc, resultat, duree):
+    """Écrire la mesure dans la configuration existante, pour la bonne révision."""
+    try:
+        with db.pool.connection() as c:
+            ecriture = c.execute("""
+                UPDATE sie_state
+                SET config = config || jsonb_build_object(
+                    'mesure_etl', jsonb_build_object(
+                        'rev', config->'rev',
+                        'etl', config->'etl',
+                        'duree_s', %s::double precision
+                    )
+                )
+                WHERE id=1
+                  AND (config->>'etl')::double precision BETWEEN %s AND %s
+                  AND (config->>'samples')::integer = %s
+                """, (duree, debut_utc, fin_utc, resultat["samples"]))
+            conservee = ecriture.rowcount == 1
+        if not conservee:
+            logging.getLogger(__name__).warning(
+                "Durée ETL non conservée : état du modèle modifié."
+            )
+        return conservee
+    except Exception as exc:
+        # L'ETL est déjà validé ; une mesure de monitoring ne doit pas l'annuler.
+        logging.getLogger(__name__).warning(
+            "Durée ETL non conservée (%s).", type(exc).__name__
+        )
+        return False
+
+
 @app.post("/admin/etl", dependencies=[Depends(admin)])
 def etl():
-    resultat = db.cycle_etl()
-    if resultat["trained"]:
-        prechauffer_sasrec()
-    return resultat
+    # Sérialisation des cycles administrateur dans le processus FastAPI.
+    with verrou_etl:
+        debut_utc = time.time()
+        debut = time.perf_counter()
+
+        resultat = db.cycle_etl()
+
+        duree = time.perf_counter() - debut
+        fin_utc = time.time()
+        resultat["duree_etl_s"] = round(duree, 2)
+        resultat["duree_etl_conservee"] = conserver_duree_etl(
+            debut_utc, fin_utc, resultat, resultat["duree_etl_s"]
+        )
+        print(f"Durée ETL : {duree:.2f} secondes", flush=True)
+
+        if resultat["trained"]:
+            prechauffer_sasrec()
+
+        return resultat

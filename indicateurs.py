@@ -174,15 +174,18 @@ def resume_latence(ms):
         p95 = valeurs[i]
         if reste:
             p95 += (valeurs[i + 1] - valeurs[i]) * reste / 100
+    p50 = float(np.median(ms)) if ms else None
     return {
         "N": len(ms),
         "Moyenne ms": round(moyenne(ms), 2) if ms else None,
+        "P50 ms": round(p50, 2) if p50 is not None else None,
+        "P50 sous 50 ms": None if p50 is None else ("Oui" if p50 < 50 else "Non"),
         "P95 ms": round(p95, 2) if ms else None,
         "P95 sous 100 ms": None if p95 is None else ("Oui" if p95 < 100 else "Non"),
     }
 
 
-def indicateurs(users, cfg):
+def indicateurs(users, cfg, http=None):
     from datetime import datetime, timezone
 
     result = {"Terrain": cohorte(users)}
@@ -213,25 +216,52 @@ def indicateurs(users, cfg):
     else:
         courant = apres_etl
         periode = "après ETL"
-    result["Dernier ETL · 100 mesures maximum"] = {
-        "Requêtes mesurées": apres_etl["N"],
-        "Moyenne ms": apres_etl["Moyenne ms"],
-        "P95 ms": apres_etl["P95 ms"],
-        "P95 sous 100 ms": apres_etl["P95 sous 100 ms"],
-    }
     date = "Non lancé"
-    if cfg["etl"]:
+    if cfg.get("etl"):
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
+
+    # N'afficher une durée ETL que si elle correspond exactement à l'état actif.
+    mesure = cfg.get("mesure_etl") or {}
+    duree = None
+    if (cfg.get("etl") is not None and mesure.get("etl") == cfg["etl"]
+            and mesure.get("rev") == cfg.get("rev")):
+        duree = mesure.get("duree_s")
+
+    http = http or {}
+    total_http = http.get("total", 0)
+    erreurs_http = http.get("5xx", 0)
+    taux_http = round(100 * erreurs_http / total_http, 4) if total_http else None
+
     result["Service"] = {
-        "Listes": len(logs),
-        f"Moyenne ms · {periode}": courant["Moyenne ms"],
-        f"P95 ms · {periode} (n = {courant['N']})": courant["P95 ms"],
+        "Période des latences": periode,
+        "Recommandations mesurées (max. 100)": courant["N"],
+        "Latence médiane P50 (ms)": courant["P50 ms"],
+        "P50 sous 50 ms": courant["P50 sous 50 ms"] or "En attente",
+        "Latence moyenne (ms)": courant["Moyenne ms"],
+        "Latence P95 (ms)": courant["P95 ms"],
         "P95 sous 100 ms": courant["P95 sous 100 ms"] or "En attente",
-        "Cache": mean([l["hit"] for l in logs]),
-        "λ": cfg["lam"],
-        "Transitions ETL": cfg["samples"],
+        "Réponses HTTP observées": total_http,
+        "Erreurs HTTP 5xx": erreurs_http,
+        "Taux d’erreur HTTP 5xx (%)": (
+            "< 0,0001" if erreurs_http and taux_http == 0 else taux_http
+        ),
+        "Objectif 0 % d’erreur": (
+            "En attente" if not total_http else ("Oui" if erreurs_http == 0 else "Non")
+        ),
+    }
+    result["Dernier ETL et entraînement"] = {
         "Dernier ETL (UTC)": date,
+        "Durée du cycle ETL (s)": duree,
+        "Transitions ETL": cfg["samples"],
         "SASRec disponible": "Oui" if cfg["samples"] >= 10 else "Non",
+    }
+    hits = [l["hit"] for l in logs if isinstance(l.get("hit"), bool)]
+    result["Détails techniques"] = {
+        "Listes générées": len(logs),
+        "Taux d’utilisation du cache (%)": (
+            round(100 * sum(hits) / len(hits), 2) if hits else None
+        ),
+        "λ": cfg["lam"],
     }
     events.sort(key=lambda e: e["t"])
     result["Dérive · indices"] = {

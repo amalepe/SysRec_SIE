@@ -61,6 +61,9 @@
         <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
         <p id="status" role="status"></p>
         <div id="technical" class="grid"></div>
+        <p><small>Latences : traitement des recommandations côté serveur (sans réseau ni écriture secondaire de la mesure).
+          HTTP 5xx : toutes les réponses HTTP observées depuis le démarrage du processus, y compris celles de l’administration.
+          Durée ETL : cycle complet, hors préchauffage. Une valeur « — » signifie qu’aucune mesure n’est disponible.</small></p>
         <details>
           <summary>Détails techniques</summary>
           <div id="extra" class="grid"></div>
@@ -114,11 +117,13 @@
       $("cohorts").innerHTML = compare("Comparaison des cohortes", groups);
       $("exposures").innerHTML = entries.filter(([n]) => /exposition/i.test(n)).map(([n, v]) => card(n, v)).join("");
       const service = data.Service || {};
-      const secondary = /cache|listes|transitions/i;
-      $("technical").innerHTML = card("Service", Object.fromEntries(Object.entries(service).filter(([k]) => !secondary.test(k)))) +
+      const etl = data["Dernier ETL et entraînement"] || {};
+      const details = data["Détails techniques"] || {};
+      $("technical").innerHTML =
+        card("Service", service) +
+        card("Dernier ETL et entraînement", etl) +
         entries.filter(([n]) => /dérive|derive/i.test(n)).map(([n, v]) => card(n, v)).join("");
-      $("extra").innerHTML = card("Service · détails", Object.fromEntries(Object.entries(service).filter(([k]) => secondary.test(k)))) +
-        entries.filter(([n]) => !(n in groups) && !(n in models) && n !== "Service" && !/student|exposition|dérive|derive/i.test(n)).map(([n, v]) => card(n, v)).join("");
+      $("extra").innerHTML = card("Détails techniques", details);
     }
     const tabs = [...document.querySelectorAll(".admin-tabs [role=tab]")];
     function activate(tab) {
@@ -144,7 +149,7 @@
       renderDashboard(data);
       $("stamp").textContent = "Actualisé à " + new Date().toLocaleTimeString();
       if ($("board").hidden) {
-        $("slider").value = $("val").value = data.Service["λ"];
+        $("slider").value = $("val").value = data["Détails techniques"]?.["λ"] ?? data.Service?.["λ"] ?? 1;
         $("board").hidden = false;
         $("login").hidden = true;
       }
@@ -164,7 +169,9 @@
         $("status").textContent =
           r.samples +
           " transitions · " +
-          (r.trained ? "SASRec actualisé" : "Collecte en cours, seuil de 10 transitions");
+          (r.trained ? "SASRec actualisé" : "Collecte en cours, seuil de 10 transitions") +
+          (typeof r.duree_etl_s === "number" ? " · Durée ETL : " + Number(r.duree_etl_s.toFixed(2)) + " s" : "") +
+          (r.duree_etl_conservee === false ? " · Durée non enregistrée" : "");
         await refresh();
       } catch (e) {
         $("status").textContent = "Échec du cycle";
