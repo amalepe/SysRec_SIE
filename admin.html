@@ -126,8 +126,10 @@
         unite(v, u) + (statut === "Oui" ? " · Atteint" : statut === "Non" ? " · Non atteint" : "");
       const n = service["Recommandations mesurées (max. 100)"];
       const nh = service["Réponses HTTP observées"];
-      const periode = service["Période des latences"] === "déploiement" ? "déploiement actuel" : "dernier ETL";
+      const deploiement = service["Période des latences"] === "déploiement";
+      const periode = deploiement ? "déploiement actuel" : "dernier ETL";
       const note = "Latences : " + (n ?? "—") + " recommandations (max. 100), depuis le " + periode +
+        (deploiement ? "" : ", tous déploiements confondus") +
         ", côté serveur, hors réseau et journal secondaire. HTTP : " + (nh ?? "—") +
         " réponses depuis le démarrage, administration incluse.";
       const performances = card("Performances opérationnelles", {

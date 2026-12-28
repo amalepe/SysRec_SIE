@@ -1,4 +1,3 @@
-import os
 import numpy as np
 from scipy.stats import ttest_ind
 from collections import Counter
@@ -204,18 +203,11 @@ def indicateurs(users, cfg, http=None):
             for i in ligne[u["arm"]]:
                 exposition[items[i]["theme"]] += 1
     result["Expositions par discipline"] = dict(exposition)
-    # Fenêtres séparées, sans modification des journaux.
+    # Les 100 dernières mesures de la révision active depuis le dernier ETL.
+    # Les redéploiements Railway ne réinitialisent pas cette fenêtre.
     _, _, actives = fenetres_latence(logs, cfg)
-    apres_etl = resume_latence(actives)
-    deploiement = os.getenv("RAILWAY_DEPLOYMENT_ID")
-    if deploiement:
-        selection = (ligne for ligne in logs if ligne.get("deploiement") == deploiement)
-        _, mesures, _ = fenetres_latence(selection, cfg)
-        courant = resume_latence(mesures)
-        periode = "déploiement"
-    else:
-        courant = apres_etl
-        periode = "après ETL"
+    courant = resume_latence(actives)
+    periode = "après ETL"
     date = "Non lancé"
     if cfg.get("etl"):
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")
