@@ -1,5 +1,3 @@
-"""Routes de l'espace étudiant et de l'administration."""
-
 import asyncio
 import logging
 import os

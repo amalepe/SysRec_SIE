@@ -200,7 +200,7 @@ def indicateurs(users, cfg):
         for ligne in u["logs"]:
             for i in ligne[u["arm"]]:
                 exposition[items[i]["theme"]] += 1
-    result["Expositions · français"] = dict(exposition)
+    result["Expositions par discipline"] = dict(exposition)
     # Fenêtres séparées, sans modification des journaux.
     _, _, actives = fenetres_latence(logs, cfg)
     apres_etl = resume_latence(actives)
