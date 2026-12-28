@@ -203,11 +203,17 @@ def indicateurs(users, cfg, http=None):
             for i in ligne[u["arm"]]:
                 exposition[items[i]["theme"]] += 1
     result["Expositions par discipline"] = dict(exposition)
-    # Les 100 dernières mesures de la révision active depuis le dernier ETL.
-    # Les redéploiements Railway ne réinitialisent pas cette fenêtre.
-    _, _, actives = fenetres_latence(logs, cfg)
-    courant = resume_latence(actives)
-    periode = "après ETL"
+    # Fenêtre glissante indépendante du déploiement, de l'ETL et de la
+    # révision active. Elle reste calculable même si l'ETL est invalidé.
+    toutes, instrumentees, _ = fenetres_latence(logs, cfg)
+    if instrumentees:
+        courant = resume_latence(instrumentees)
+        periode = "historique instrumenté"
+    else:
+        # Les anciennes mesures sans détail de phases restent exploitables,
+        # mais sont distinguées des mesures instrumentées pour le rapport.
+        courant = resume_latence(toutes)
+        periode = "historique ancien" if toutes else "historique instrumenté"
     date = "Non lancé"
     if cfg.get("etl"):
         date = datetime.fromtimestamp(cfg["etl"], timezone.utc).strftime("%d/%m %H:%M")

@@ -119,31 +119,31 @@
       const service = data.Service || {};
       const etl = data["Dernier ETL et entraînement"] || {};
       const drift = data["Dérive · indices"] || {};
-      // Seuls les indicateurs demandés dans l'énoncé et le tableau du rapport
-      // sont affichés. Les autres restent disponibles dans l'API.
+      // Exigences du sujet, section 5 : moyenne, P95, interactions,
+      // dérives et statut du dernier ETL / réentraînement.
       const unite = (v, u) => v == null ? null : String(v).replace(".", ",") + " " + u;
-      const objectif = (v, u, statut) => v == null ? null :
-        unite(v, u) + (statut === "Oui" ? " · Atteint" : statut === "Non" ? " · Non atteint" : "");
+      const p95 = service["Latence P95 (ms)"];
+      const statut = service["P95 sous 100 ms"];
       const n = service["Recommandations mesurées (max. 100)"];
-      const nh = service["Réponses HTTP observées"];
-      const deploiement = service["Période des latences"] === "déploiement";
-      const periode = deploiement ? "déploiement actuel" : "dernier ETL";
-      const note = "Latences : " + (n ?? "—") + " recommandations (max. 100), depuis le " + periode +
-        (deploiement ? "" : ", tous déploiements confondus") +
-        ", côté serveur, hors réseau et journal secondaire. HTTP : " + (nh ?? "—") +
-        " réponses depuis le démarrage, administration incluse.";
-      const performances = card("Performances opérationnelles", {
-        "Latence médiane P50 (cible < 50 ms)": objectif(service["Latence médiane P50 (ms)"], "ms", service["P50 sous 50 ms"]),
+      const periode = service["Période des latences"];
+      const description = {
+        "historique instrumenté": "dernières mesures instrumentées, tous déploiements et ETL confondus",
+        "historique ancien": "anciennes mesures, périmètre de chronométrage à confirmer",
+        "déploiement": "déploiement actuel",
+        "après ETL": "depuis le dernier ETL"
+      }[periode] || "période non renseignée";
+      const note = n === 0 ? "Aucune mesure de latence disponible." :
+        n == null ? "" : n + " mesures (max. 100) · " + description + ".";
+      const performances = card("Service", {
         "Latence moyenne": unite(service["Latence moyenne (ms)"], "ms"),
-        "Latence P95 (cible < 100 ms)": objectif(service["Latence P95 (ms)"], "ms", service["P95 sous 100 ms"]),
-        "Taux d’erreur HTTP 5xx (cible 0 %)": objectif(service["Taux d’erreur HTTP 5xx (%)"], "%", service["Objectif 0 % d’erreur"]),
-        "Interactions (temps réel)": terrain["Interactions"],
+        "Latence P95 (cible < 100 ms)": p95 == null ? "En attente" :
+          unite(p95, "ms") + (statut === "Oui" ? " · Atteint" : statut === "Non" ? " · Non atteint" : ""),
+        "Interactions en direct": terrain["Interactions"],
       }, note);
       const dernierETL = card("Dernier ETL et réentraînement", {
         "Dernier cycle (UTC)": etl["Dernier ETL (UTC)"],
-        "Durée du cycle": unite(etl["Durée du cycle ETL (s)"], "s"),
         "SASRec disponible": etl["SASRec disponible"],
-      }, "Durée mesurée hors préchauffage.");
+      });
       const alertes = card("Alertes de dérive", {
         "Data drift": drift["Données"],
         "Feature drift": drift["Caractéristiques"],
@@ -193,12 +193,9 @@
       $("status").textContent = "Cycle en cours…";
       try {
         const r = await request("etl", "POST");
-        $("status").textContent =
-          r.samples +
-          " transitions · " +
-          (r.trained ? "SASRec actualisé" : "Collecte en cours, seuil de 10 transitions") +
-          (typeof r.duree_etl_s === "number" ? " · Durée ETL : " + Number(r.duree_etl_s.toFixed(2)) + " s" : "") +
-          (r.duree_etl_conservee === false ? " · Durée non enregistrée" : "");
+        $("status").textContent = r.trained
+          ? "ETL terminé · SASRec actualisé"
+          : "ETL terminé · Données insuffisantes pour réentraîner SASRec";
         await refresh();
       } catch (e) {
         $("status").textContent = "Échec du cycle";
