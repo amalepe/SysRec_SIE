@@ -6,6 +6,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>SmartRec | Tableau de bord administrateur</title>
   <link rel="stylesheet" href="/style.css?v=sysrec-logo-3" />
+  <style>
+    #technical { align-items: start; }
+    #technical .monitoring-side { display: grid; gap: 1rem; min-width: 0; }
+    #technical article { min-width: 0; }
+    #technical .monitoring-note { margin: .8rem 0 0; line-height: 1.5; }
+    #technical .metric b { text-align: right; }
+  </style>
 </head>
 
 <body>
@@ -61,13 +68,6 @@
         <button class="go" id="cycle" onclick="train()">Lancer ETL et entraînement</button>
         <p id="status" role="status"></p>
         <div id="technical" class="grid"></div>
-        <p><small>Latences : traitement des recommandations côté serveur (sans réseau ni écriture secondaire de la mesure).
-          HTTP 5xx : toutes les réponses HTTP observées depuis le démarrage du processus, y compris celles de l’administration.
-          Durée ETL : cycle complet, hors préchauffage. Une valeur « — » signifie qu’aucune mesure n’est disponible.</small></p>
-        <details>
-          <summary>Détails techniques</summary>
-          <div id="extra" class="grid"></div>
-        </details>
       </div>
       <footer>
         Mini-Projet: Système de recommandation.
@@ -95,9 +95,9 @@
     window.onunhandledrejection = (e) => ($("error").textContent = e.reason.message);
     const esc = v => String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const fmt = v => esc(v == null ? "—" : typeof v === "number" ? Number(v.toFixed(5)) : v);
-    function card(name, obj) {
+    function card(name, obj, note = "") {
       return `<article><small>${esc(name)}</small>${Object.entries(obj || {}).map(([k, v]) =>
-        `<div class="row metric"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join("")}</article>`;
+        `<div class="row metric"><span>${esc(k)}</span><b>${fmt(v)}</b></div>`).join("")}${note ? `<p class="monitoring-note"><small>${esc(note)}</small></p>` : ""}</article>`;
     }
     function compare(title, groups) {
       const entries = Object.entries(groups);
@@ -118,12 +118,37 @@
       $("exposures").innerHTML = entries.filter(([n]) => /exposition/i.test(n)).map(([n, v]) => card(n, v)).join("");
       const service = data.Service || {};
       const etl = data["Dernier ETL et entraînement"] || {};
-      const details = data["Détails techniques"] || {};
-      $("technical").innerHTML =
-        card("Service", service) +
-        card("Dernier ETL et entraînement", etl) +
-        entries.filter(([n]) => /dérive|derive/i.test(n)).map(([n, v]) => card(n, v)).join("");
-      $("extra").innerHTML = card("Détails techniques", details);
+      const drift = data["Dérive · indices"] || {};
+      // Seuls les indicateurs demandés dans l'énoncé et le tableau du rapport
+      // sont affichés. Les autres restent disponibles dans l'API.
+      const unite = (v, u) => v == null ? null : String(v).replace(".", ",") + " " + u;
+      const objectif = (v, u, statut) => v == null ? null :
+        unite(v, u) + (statut === "Oui" ? " · Atteint" : statut === "Non" ? " · Non atteint" : "");
+      const n = service["Recommandations mesurées (max. 100)"];
+      const nh = service["Réponses HTTP observées"];
+      const periode = service["Période des latences"] === "déploiement" ? "déploiement actuel" : "dernier ETL";
+      const note = "Latences : " + (n ?? "—") + " recommandations (max. 100), depuis le " + periode +
+        ", côté serveur, hors réseau et journal secondaire. HTTP : " + (nh ?? "—") +
+        " réponses depuis le démarrage, administration incluse.";
+      const performances = card("Performances opérationnelles", {
+        "Latence médiane P50 (cible < 50 ms)": objectif(service["Latence médiane P50 (ms)"], "ms", service["P50 sous 50 ms"]),
+        "Latence moyenne": unite(service["Latence moyenne (ms)"], "ms"),
+        "Latence P95 (cible < 100 ms)": objectif(service["Latence P95 (ms)"], "ms", service["P95 sous 100 ms"]),
+        "Taux d’erreur HTTP 5xx (cible 0 %)": objectif(service["Taux d’erreur HTTP 5xx (%)"], "%", service["Objectif 0 % d’erreur"]),
+        "Interactions (temps réel)": terrain["Interactions"],
+      }, note);
+      const dernierETL = card("Dernier ETL et réentraînement", {
+        "Dernier cycle (UTC)": etl["Dernier ETL (UTC)"],
+        "Durée du cycle": unite(etl["Durée du cycle ETL (s)"], "s"),
+        "SASRec disponible": etl["SASRec disponible"],
+      }, "Durée mesurée hors préchauffage.");
+      const alertes = card("Alertes de dérive", {
+        "Data drift": drift["Données"],
+        "Feature drift": drift["Caractéristiques"],
+        "Concept drift (proxy)": drift["Concept · proxy"],
+      });
+      $("technical").innerHTML = performances +
+        '<div class="monitoring-side">' + dernierETL + alertes + '</div>';
     }
     const tabs = [...document.querySelectorAll(".admin-tabs [role=tab]")];
     function activate(tab) {
