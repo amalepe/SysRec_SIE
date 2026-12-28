@@ -132,16 +132,15 @@
         "déploiement": "déploiement actuel",
         "après ETL": "depuis le dernier ETL"
       }[periode] || "période non renseignée";
-      const noteLatence = n === 0 ? "Aucune mesure de latence disponible." :
-        n == null ? "" : n + " mesures (max. 100) · " + description + ".";
-      const noteHttp = nh == null ? "" : "HTTP : " + nh + " réponses depuis le démarrage du service, administration incluse.";
+      const noteLatence = "Latence : " + n + " mesures";
+      const noteHttp = "HTTP : " + nh + " réponses";
       const performances = card("Service", {
         "Latence médiane P50 (cible < 50 ms)": objectif(service["Latence médiane P50 (ms)"], "ms", service["P50 sous 50 ms"]),
         "Latence moyenne": unite(service["Latence moyenne (ms)"], "ms"),
         "Latence P95 (cible < 100 ms)": objectif(service["Latence P95 (ms)"], "ms", service["P95 sous 100 ms"]),
         "Taux d’erreur HTTP 5xx (cible 0 %)": objectif(service["Taux d’erreur HTTP 5xx (%)"], "%", service["Objectif 0 % d’erreur"]),
         "Interactions en direct": terrain["Interactions"],
-      }, [noteLatence, noteHttp].filter(Boolean).join(" "));
+      }, [noteLatence, noteHttp].filter(Boolean).join(" | "));
       const dernierETL = card("Dernier ETL et réentraînement", {
         "Dernier cycle (UTC)": etl["Dernier ETL (UTC)"],
         "Durée du cycle ETL / réentraînement": unite(etl["Durée du cycle ETL (s)"], "s"),
