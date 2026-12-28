@@ -1,5 +1,6 @@
 """Routes de l'espace étudiant et de l'administration."""
 
+import asyncio
 import logging
 import os
 import secrets
@@ -24,14 +25,81 @@ if len(password) < 12:
 cache = {}
 
 
+def intervalle_prechauffage():
+    """60 secondes par défaut. La valeur 0 coupe uniquement la tâche périodique."""
+    try:
+        valeur = int(os.getenv("SMARTREC_WARMUP_SECONDS", "60"))
+        if valeur == 0 or 15 <= valeur <= 3600:
+            return valeur
+    except ValueError:
+        pass
+    logging.getLogger(__name__).warning(
+        "SMARTREC_WARMUP_SECONDS invalide (0 ou 15 à 3600). Tâche désactivée."
+    )
+    return 0
+
+
+def passage_periodique():
+    """Une lecture légère et, si la révision correspond, une inférence en mémoire."""
+    # Vérifier la révision dans le même aller-retour SQL que le test de connexion.
+    # Libérer la connexion avant de lancer PyTorch.
+    with db.pool.connection(timeout=0.25) as c:
+        ligne = c.execute("SELECT 1, config->>'rev' FROM sie_state WHERE id=1").fetchone()
+    if not ligne or not verrou.acquire(blocking=False):
+        return False
+    try:
+        modele = memoire.get("modele")
+        if modele is None or str(memoire.get("revision")) != ligne[1]:
+            return False
+    finally:
+        verrou.release()
+    # Aucun profil, aucune recommandation envoyée, aucune mise à jour du cache.
+    with torch.inference_mode():
+        modele(torch.tensor([sequence([0])], dtype=torch.long))
+    return True
+
+
+async def boucle_prechauffage(arret, intervalle):
+    premier = True
+    while not arret.is_set():
+        try:
+            await asyncio.wait_for(arret.wait(), timeout=intervalle)
+            break
+        except asyncio.TimeoutError:
+            pass
+        if arret.is_set():
+            break
+        try:
+            actif = await run_in_threadpool(passage_periodique)
+            if premier:
+                print("SmartRec warmup: SQL OK, SASRec " +
+                      ("OK" if actif else "ignore (modele indisponible ou occupe)"), flush=True)
+                premier = False
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "SmartRec warmup: passage ignore (%s)", type(exc).__name__
+            )
+
+
 @asynccontextmanager
 async def lifespan(app):
     db.initialiser()
+    arret = asyncio.Event()
+    tache = None
     try:
         await run_in_threadpool(prechauffer_sasrec)
+        intervalle = intervalle_prechauffage()
+        print(f"SmartRec warmup: intervalle={intervalle}s", flush=True)
+        if intervalle:
+            tache = asyncio.create_task(boucle_prechauffage(arret, intervalle))
         yield
     finally:
-        db.pool.close()
+        arret.set()
+        try:
+            if tache is not None:
+                await tache
+        finally:
+            db.pool.close()
 
 
 app = FastAPI(title="SysRec SIE", lifespan=lifespan)
