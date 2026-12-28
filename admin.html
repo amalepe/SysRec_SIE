@@ -119,12 +119,12 @@
       const service = data.Service || {};
       const etl = data["Dernier ETL et entraînement"] || {};
       const drift = data["Dérive · indices"] || {};
-      // Exigences du sujet, section 5 : moyenne, P95, interactions,
-      // dérives et statut du dernier ETL / réentraînement.
+      // Section 5 du sujet et tableau 3 du gabarit du rapport.
       const unite = (v, u) => v == null ? null : String(v).replace(".", ",") + " " + u;
-      const p95 = service["Latence P95 (ms)"];
-      const statut = service["P95 sous 100 ms"];
+      const objectif = (v, u, statut) => v == null ? "En attente" :
+        unite(v, u) + (statut === "Oui" ? " · Atteint" : statut === "Non" ? " · Non atteint" : "");
       const n = service["Recommandations mesurées (max. 100)"];
+      const nh = service["Réponses HTTP observées"];
       const periode = service["Période des latences"];
       const description = {
         "historique instrumenté": "dernières mesures instrumentées, tous déploiements et ETL confondus",
@@ -132,18 +132,21 @@
         "déploiement": "déploiement actuel",
         "après ETL": "depuis le dernier ETL"
       }[periode] || "période non renseignée";
-      const note = n === 0 ? "Aucune mesure de latence disponible." :
+      const noteLatence = n === 0 ? "Aucune mesure de latence disponible." :
         n == null ? "" : n + " mesures (max. 100) · " + description + ".";
+      const noteHttp = nh == null ? "" : "HTTP : " + nh + " réponses depuis le démarrage du service, administration incluse.";
       const performances = card("Service", {
+        "Latence médiane P50 (cible < 50 ms)": objectif(service["Latence médiane P50 (ms)"], "ms", service["P50 sous 50 ms"]),
         "Latence moyenne": unite(service["Latence moyenne (ms)"], "ms"),
-        "Latence P95 (cible < 100 ms)": p95 == null ? "En attente" :
-          unite(p95, "ms") + (statut === "Oui" ? " · Atteint" : statut === "Non" ? " · Non atteint" : ""),
+        "Latence P95 (cible < 100 ms)": objectif(service["Latence P95 (ms)"], "ms", service["P95 sous 100 ms"]),
+        "Taux d’erreur HTTP 5xx (cible 0 %)": objectif(service["Taux d’erreur HTTP 5xx (%)"], "%", service["Objectif 0 % d’erreur"]),
         "Interactions en direct": terrain["Interactions"],
-      }, note);
+      }, [noteLatence, noteHttp].filter(Boolean).join(" "));
       const dernierETL = card("Dernier ETL et réentraînement", {
         "Dernier cycle (UTC)": etl["Dernier ETL (UTC)"],
+        "Durée du cycle ETL / réentraînement": unite(etl["Durée du cycle ETL (s)"], "s"),
         "SASRec disponible": etl["SASRec disponible"],
-      });
+      }, etl["Durée du cycle ETL (s)"] == null ? "" : "Durée hors préchauffage.");
       const alertes = card("Alertes de dérive", {
         "Data drift": drift["Données"],
         "Feature drift": drift["Caractéristiques"],
