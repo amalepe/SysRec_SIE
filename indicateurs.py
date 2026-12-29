@@ -114,7 +114,7 @@ def comparer(a, b):
         somme = (len(a) - 1) * np.var(a, ddof=1) + (len(b) - 1) * np.var(b, ddof=1)
         ecart = np.sqrt(somme / (len(a) + len(b) - 2))
         if ecart > 0:
-            test = ttest_ind(b, a, equal_var=True)
+            test = ttest_ind(b, a, equal_var=False)
             t, p = float(test.statistic), float(test.pvalue)
             d = float((np.mean(b) - np.mean(a)) / ecart)
     return {"t": t, "p bilatérale": p, "d de Cohen": d}
